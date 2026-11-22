@@ -69,10 +69,8 @@ public class RobotHardware {
         // Servos
         Turret.setPwmRange(new PwmControl.PwmRange(500, 2500));
         Turret.setDirection(Servo.Direction.REVERSE);
-        Turret.setPosition(0.5);
 
         FlowerMechanism.setDirection(Servo.Direction.FORWARD);
-        FlowerMechanism.setPosition(0.05);
 
         refreshTimer.reset();
     }
