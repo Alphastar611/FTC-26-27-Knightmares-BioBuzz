@@ -3,7 +3,6 @@ package org.firstinspires.ftc.teamcode.TeleOp;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
-import org.firstinspires.ftc.teamcode.Auto.PoseStorage;
 
 @TeleOp(name = "MainTeleOp")
 public class MainTeleOp extends LinearOpMode {
@@ -15,22 +14,9 @@ public class MainTeleOp extends LinearOpMode {
 
         // --- Auto Pose Handoff Integration ---
         Localization localization;
-        boolean loadedFromAuto = false;
 
-        if (PoseStorage.hasAutoPose) {
-            // Start TeleOp at the exact ending position of Autonomous without wiping it
-            localization = new Localization(
-                    Hardware,
-                    PoseStorage.teleOpX,
-                    PoseStorage.teleOpY,
-                    PoseStorage.teleOpHeadingDeg
-            );
-            loadedFromAuto = true;
-            PoseStorage.clear(); // Consume pose so manual resets fall back to defaults
-        } else {
             // Standalone run uses default START constants
-            localization = new Localization(Hardware);
-        }
+        localization = new Localization(Hardware);
 
         DriveTrain drivetrain = new DriveTrain(Hardware);
         Feeder feeder = new Feeder(Hardware);
@@ -45,7 +31,6 @@ public class MainTeleOp extends LinearOpMode {
         // Initialization Loop: Check starting pose on Driver Station before hitting Play
         while (!isStarted() && !isStopRequested()) {
             telemetry.addData("Status", "Ready");
-            telemetry.addData("Loaded From Auto", loadedFromAuto ? "YES" : "NO (Using Default)");
             telemetry.addData("Start Pose", "(%.1f, %.1f) @ %.1f°", localization.x, localization.y, localization.yaw);
             telemetry.update();
             sleep(50);
@@ -95,7 +80,6 @@ public class MainTeleOp extends LinearOpMode {
             // Telemetry
             if (telemetryTimer.milliseconds() >= 250) {
                 telemetry.addData("Loop Time", "%.1f ms (%.0f Hz)", loopMs, 1000.0 / Math.max(0.1, loopMs));
-                telemetry.addData("Pose Source", loadedFromAuto ? "AUTO HANDOFF" : "DEFAULT / MANUAL");
                 telemetry.addData("Pose (X, Y, Yaw)", "%.1f, %.1f, %.1f°", localization.x, localization.y, localization.yaw);
                 telemetry.addData("Goal (X, Y) | Dist", "%.1f, %.1f | %.1f in",
                         turretShooter.goalX, turretShooter.goalY, turretShooter.distance);

@@ -17,7 +17,7 @@ public class TurretShooter {
     // Goal & Turret Geometry
     public static final double BASE_GOAL_X_NEG = -10.0;
     public static final double BASE_GOAL_X_POS = 10.0;
-    public static final double BASE_GOAL_Y = 15.0;
+    public static final double BASE_GOAL_Y = 16.5;
     public static final double MAX_SIDE_SHIFT = 6.0;
     public static final double MAX_X_SIDE_SHIFT = 4.0;
     public static final double FIELD_HALF_WIDTH = 72.0;

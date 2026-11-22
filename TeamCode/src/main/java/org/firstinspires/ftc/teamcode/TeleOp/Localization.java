@@ -10,7 +10,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit
 public class Localization {
 
     // Default target values for manual re-localization via Back button
-    public static final double DEFAULT_START_X = -59.0;
+    public static final double DEFAULT_START_X = -7;
     public static final double DEFAULT_START_Y = 70.0;
     public static final double DEFAULT_START_HEADING = -90.0;
     public static final double VEL_SMOOTHING = 0.5;

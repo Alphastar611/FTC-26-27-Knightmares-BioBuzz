@@ -16,6 +16,8 @@ import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.pedropathing.paths.interpolator.Interpolator;
+import com.qualcomm.hardware.limelightvision.LLResult;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -25,22 +27,28 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
-
 @Autonomous(name = "TwoTipUpGarden", group = "Goal Up")
 public class TwoTipUpGarden extends LinearOpMode {
 
     private final ElapsedTime pathTimer = new ElapsedTime();
+    private final ElapsedTime actionTimer = new ElapsedTime();
+    private final ElapsedTime shooterSpinTimer = new ElapsedTime(); // Safety timer for shooter ramp-up
+
     int shooterVelocity = 1520;
-    final int intakeVelocity = 1800;
-    final int transferVelocity = 2400;
-    final double flowerUp = 0.05;
+    int intakeVelocity = 1000;
+    final int transferVelocity = 2000;
+    final double flowerUp = 0.025;
     final double flowerDown = 0.31;
     private Follower follower;
     private DcMotor Shooter;
     private DcMotor Intake;
     private DcMotor Transfer;
     private Servo FlowerMechanism;
+    private Limelight3A limelight;
     private final PoseFactory poseFactory = PoseFactory.degrees();
+
+    // Flag to track whether the extra check shot & flower detour should run
+    private boolean shouldExtraShoot = false;
 
     private final Pose start = poseFactory.of(53.8534, 8.3578, 90);
     private final Pose shootPreload = poseFactory.of(34, 12, 65);
@@ -54,7 +62,7 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final Pose score2Segment2End = poseFactory.of(34, 130, 300);
     private final Pose flower1BufferStart = poseFactory.of(34, 130, 300);
     private final Pose flower1Buffer = poseFactory.of(24, 50, 180);
-    private final Pose flower1Collect = poseFactory.of(5, 50, 180);
+    private final Pose flower1Collect = poseFactory.of(6, 50, 180);
     private final Pose score3 = poseFactory.of(34, 130, -55);
     private final Pose score3Control1 = poseFactory.of(38.093, 69.429, 0);
     private final Pose score3Segment1Start = poseFactory.of(34, 130, 180);
@@ -63,8 +71,8 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final Pose score3Segment3End = poseFactory.of(34, 130, 300);
     private final Pose flower2BufferStart = poseFactory.of(34, 130, 300);
     private final Pose flower2Buffer = poseFactory.of(46.75, 120, 90);
-    private final Pose flower2Collect = poseFactory.of(46.75, 134, 90);
-    private final Pose shoot4Start = poseFactory.of(46.75, 134, 90);
+    private final Pose flower2Collect = poseFactory.of(50, 134, 90);
+    private final Pose shoot4Start = poseFactory.of(50, 134, 90);
     private final Pose shoot4 = poseFactory.of(34, 130, 300);
     private final Pose shoot4Control1 = poseFactory.of(39.4855, 117.5357, 0);
     private final Pose parkStart = poseFactory.of(34, 130, 300);
@@ -82,6 +90,10 @@ public class TwoTipUpGarden extends LinearOpMode {
         return Paths.line(gardenBuffer, gardenCollect).constant(gardenCollect);
     }
 
+    public Path checkGoal() {
+        return Paths.line(gardenCollect, shootPreload).linear(gardenCollect, shootPreload);
+    }
+
     public Path score2() {
         return Paths.curve(gardenCollect, score2Control1, score2).heading(Interpolator.piecewise().until(0.5, Interpolator.constant(score2Segment1Heading)).until(1, Interpolator.linear(score2Segment2Start, score2Segment2End)));
     }
@@ -93,7 +105,6 @@ public class TwoTipUpGarden extends LinearOpMode {
     public Path flower1Collect() {
         return Paths.line(flower1Buffer, flower1Collect).constant(flower1Collect);
     }
-
 
     public Path score3() {
         return Paths.curve(flower1Collect, score3Control1, score3).heading(Interpolator.piecewise().until(0.125, Interpolator.linear(score3Segment1Start, score3Segment1End)).until(0.75, Interpolator.tangent.reverse()).until(1, Interpolator.linear(score3Segment3Start, score3Segment3End)));
@@ -147,14 +158,11 @@ public class TwoTipUpGarden extends LinearOpMode {
     }
 
     private void transferFeed() {
-        // Feeding the shooter: encoder mode, velocity control
         if (Transfer.getMode() != DcMotor.RunMode.RUN_USING_ENCODER) {
             Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         }
         ((DcMotorEx) Transfer).setVelocity(transferVelocity);
     }
-
-    // ---------- Commands ----------
 
     private Command intakeOn() {
         return instant(() -> {
@@ -171,13 +179,33 @@ public class TwoTipUpGarden extends LinearOpMode {
         return instant(() -> FlowerMechanism.setPosition(flowerUp));
     }
 
-    // Autonomous routine
+    // Check if Limelight sees a valid target
+    private boolean isGoalUp() {
+        LLResult result = limelight.getLatestResult();
+        return result != null && result.isValid();
+    }
+
+    // Reusable shot sequence with optimized velocity threshold and safety timeout
+    private Command executeShotSequence() {
+        return sequential(
+                instant(shooterSpinTimer::reset),
+                // Shoots when velocity gets close (-100) OR if 0.8 seconds pass as a fallback
+                waitUntil(() -> (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 100)) || shooterSpinTimer.seconds() > 0.8),
+                waitMs(200),
+                startShooting(),
+                waitMs(1500),
+                stopShooting()
+        );
+    }
+
+    // Autonomous routine with smart conditional branching and merging
     public Command autoRoutine() {
         return sequential(
                 // Shoot Pre-Load //
                 shooterOn(),
                 follow(follower, shootPreload()),
-                waitUntil(() -> (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 40))),
+                instant(shooterSpinTimer::reset),
+                waitUntil(() -> (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 100)) || shooterSpinTimer.seconds() > 0.8),
                 startShooting(),
                 waitMs(1500),
                 stopShooting(),
@@ -185,6 +213,7 @@ public class TwoTipUpGarden extends LinearOpMode {
 
                 // Drive to garden //
                 follow(follower, gardenBuffer()),
+                instant(() -> intakeVelocity = 2400),
                 intakeOn(),
                 // Drive to garden //
 
@@ -193,38 +222,69 @@ public class TwoTipUpGarden extends LinearOpMode {
                 waitMs(250),
                 instant(() -> shooterVelocity = 1520),
                 shooterOn(),
-                // Grab from garden //
 
-                // Shoot for the second time //
-                follow(follower, score2()),
-                waitUntil(() -> (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 40))),
-                waitMs(500),
-                startShooting(),
-                waitMs(1500),
-                stopShooting(),
-                // Shoot for the second time //
+                // Drive to check goal position
+                follow(follower, checkGoal()),
 
-                // Drive to the first flower //
-                follow(follower, flower1Buffer()),
-                flowerDown(),
-                intakeOn(),
-                waitMs(250),
-                // Drive to the first flower //
+                // --- 1. EVALUATE LIMELIGHT & CHECK SHOT ---
+                instant(() -> {
+                    shouldExtraShoot = isGoalUp();
+                    if (shouldExtraShoot) {
+                        FlowerMechanism.setPosition(0.2);
+                        shooterSpinTimer.reset();
+                    }
+                }),
+                waitUntil(() -> !shouldExtraShoot || (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 100)) || shooterSpinTimer.seconds() > 0.8),
 
-                // Grab out of the flower //
-                followWithTimeout(flower1Collect(), 0.5),
-                waitMs(1000),
-                shooterOn(),
-                // Grab out of the flower //
+                instant(() -> {
+                    if (shouldExtraShoot) {
+                        ((DcMotorEx) Intake).setVelocity(intakeVelocity);
+                        transferFeed();
+                        actionTimer.reset();
+                    }
+                }),
+                waitUntil(() -> !shouldExtraShoot || actionTimer.seconds() >= 1.5),
+
+                instant(() -> {
+                    if (shouldExtraShoot) {
+                        Intake.setPower(0);
+                        Transfer.setPower(0);
+                        FlowerMechanism.setPosition(0.025);
+                    }
+                }),
+                // ------------------------------------------
+
+                // --- 2. DETOUR FLOWER 1 (Runs ONLY if extra shot occurred) ---
+                follow(follower, flower1Buffer()).until(() -> !shouldExtraShoot),
+                flowerDown().until(() -> !shouldExtraShoot),
+                intakeOn().until(() -> !shouldExtraShoot),
+                waitMs(250).until(() -> !shouldExtraShoot),
+                followWithTimeout(flower1Collect(), 0.5).until(() -> !shouldExtraShoot),
+                waitMs(1500).until(() -> !shouldExtraShoot),
+                shooterOn().until(() -> !shouldExtraShoot),
+                // -------------------------------------------------------------
+
+                // --- 3. SCORE 2 (Runs ONLY if extra shot did NOT occur) ---
+                follow(follower, score2()).until(() -> shouldExtraShoot),
+                executeShotSequence().until(() -> shouldExtraShoot),
+                // ---------------------------------------------------------
+
+                // --- 4. STANDARD FLOWER 1 (Runs ONLY if extra shot did NOT occur) ---
+                follow(follower, flower1Buffer()).until(() -> shouldExtraShoot),
+                flowerDown().until(() -> shouldExtraShoot),
+                intakeOn().until(() -> shouldExtraShoot),
+                waitMs(250).until(() -> shouldExtraShoot),
+                followWithTimeout(flower1Collect(), 0.5).until(() -> shouldExtraShoot),
+                waitMs(1500).until(() -> shouldExtraShoot),
+                shooterOn().until(() -> shouldExtraShoot),
+                // -------------------------------------------------------------------
+
+                // === MERGED PATH FROM SCORE 3 ONWARDS ===
 
                 // Score for the third time //
                 follow(follower, score3()),
                 flowerUp(),
-                waitUntil(() -> (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 40))),
-                waitMs(500),
-                startShooting(),
-                waitMs(1500),
-                stopShooting(),
+                executeShotSequence(),
                 // Score for the third time //
 
                 // Drive to the second flower //
@@ -236,17 +296,18 @@ public class TwoTipUpGarden extends LinearOpMode {
 
                 // Grab out of the second flower //
                 followWithTimeout(flower2Collect(), 0.5),
-                waitMs(1000),
+                waitMs(1500),
                 shooterOn(),
                 // Grab out of the second flower //
 
                 // Score for the fourth time //
                 follow(follower, shoot4()),
-                waitUntil(() -> (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 40))),
+                instant(shooterSpinTimer::reset),
+                waitUntil(() -> (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 100)) || shooterSpinTimer.seconds() > 0.8),
                 waitMs(500),
                 flowerUp(),
                 startShooting(),
-                waitMs(1500),
+                waitMs(1000),
                 stopShooting(),
                 // Score for the fourth time //
 
@@ -264,14 +325,16 @@ public class TwoTipUpGarden extends LinearOpMode {
         follower.setPose(start);
         follower.update();
 
-        // Save initial starting pose immediately in case Auto is stopped before moving
-        PoseStorage.saveFromPedro(follower.pose());
-
         Shooter = hardwareMap.get(DcMotor.class, "Shooter");
         Intake = hardwareMap.get(DcMotor.class, "Intake");
         Transfer = hardwareMap.get(DcMotor.class, "Transfer");
         FlowerMechanism = hardwareMap.get(Servo.class, "Flower Mechanism");
         Servo turret = hardwareMap.get(Servo.class, "Turret");
+
+        // Initialize Limelight
+        limelight = hardwareMap.get(Limelight3A.class, "Ethernet Device");
+        limelight.pipelineSwitch(0);
+        limelight.start();
 
         // Shooter //
         Shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
@@ -296,7 +359,6 @@ public class TwoTipUpGarden extends LinearOpMode {
         // Transfer //
 
         turret.setPosition(0.52);
-
         FlowerMechanism.setPosition(0);
 
         waitForStart();
@@ -306,13 +368,14 @@ public class TwoTipUpGarden extends LinearOpMode {
             follower.update();
             Scheduler.execute();
 
-            // Continuously save current pose for TeleOp handoff
-            PoseStorage.saveFromPedro(follower.pose());
+            LLResult result = limelight.getLatestResult();
+            boolean targetVisible = result != null && result.isValid();
 
             telemetry.addData("x", follower.pose().x());
             telemetry.addData("y", follower.pose().y());
             telemetry.addData("heading", follower.pose().heading());
             telemetry.addData("Shooter Velocity", ((DcMotorEx) Shooter).getVelocity());
+            telemetry.addData("Limelight Target Valid", targetVisible);
 
             if (follower.currentPath() != null) {
                 telemetry.addData("Current path distance remaining", follower.distanceToEndpoint());
@@ -322,8 +385,6 @@ public class TwoTipUpGarden extends LinearOpMode {
             telemetry.update();
         }
 
-        // Final pose update and save right as Autonomous finishes
         follower.update();
-        PoseStorage.saveFromPedro(follower.pose());
     }
 }
