@@ -33,12 +33,13 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final ElapsedTime pathTimer = new ElapsedTime();
     private final ElapsedTime actionTimer = new ElapsedTime();
     private final ElapsedTime shooterSpinTimer = new ElapsedTime(); // Safety timer for shooter ramp-up
+    private final ElapsedTime scanTimer = new ElapsedTime(); // Timer for minimum scan duration
 
-    int shooterVelocity = 1520;
+    int shooterVelocity = 1480;
     int intakeVelocity = 1000;
     final int transferVelocity = 2000;
     final double flowerUp = 0.025;
-    final double flowerDown = 0.31;
+    final double flowerDown = 0.35;
     private Follower follower;
     private DcMotor Shooter;
     private DcMotor Intake;
@@ -56,15 +57,15 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final Pose gardenBuffer = poseFactory.of(16, 20, 270);
     private final Pose gardenCollect = poseFactory.of(0, 6, 270);
     private final Pose score2 = poseFactory.of(34, 130, -55);
-    private final Pose score2Control1 = poseFactory.of(20.2246, 29.0205, 0);
+    private final Pose score2Control1 = poseFactory.of(45, 16.7905, 0);
     private final Pose score2Segment1Heading = poseFactory.of(34, 130, 270);
     private final Pose score2Segment2Start = poseFactory.of(34, 130, -90);
     private final Pose score2Segment2End = poseFactory.of(34, 130, 300);
     private final Pose flower1BufferStart = poseFactory.of(34, 130, 300);
     private final Pose flower1Buffer = poseFactory.of(24, 50, 180);
-    private final Pose flower1Collect = poseFactory.of(6, 50, 180);
+    private final Pose flower1Collect = poseFactory.of(8, 50, 180);
     private final Pose score3 = poseFactory.of(34, 130, -55);
-    private final Pose score3Control1 = poseFactory.of(38.093, 69.429, 0);
+    private final Pose score3Control1 = poseFactory.of(45, 69.429, 0);
     private final Pose score3Segment1Start = poseFactory.of(34, 130, 180);
     private final Pose score3Segment1End = poseFactory.of(34, 130, 210);
     private final Pose score3Segment3Start = poseFactory.of(34, 130, -93.4927);
@@ -76,7 +77,7 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final Pose shoot4 = poseFactory.of(34, 130, 300);
     private final Pose shoot4Control1 = poseFactory.of(39.4855, 117.5357, 0);
     private final Pose parkStart = poseFactory.of(34, 130, 300);
-    private final Pose park = poseFactory.of(12, 120, 270);
+    private final Pose park = poseFactory.of(12, 108, 270);
 
     public Path shootPreload() {
         return Paths.line(start, shootPreload).linear(start, shootPreload);
@@ -189,7 +190,6 @@ public class TwoTipUpGarden extends LinearOpMode {
     private Command executeShotSequence() {
         return sequential(
                 instant(shooterSpinTimer::reset),
-                // Shoots when velocity gets close (-100) OR if 0.8 seconds pass as a fallback
                 waitUntil(() -> (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 100)) || shooterSpinTimer.seconds() > 0.8),
                 waitMs(200),
                 startShooting(),
@@ -220,13 +220,16 @@ public class TwoTipUpGarden extends LinearOpMode {
                 // Grab from garden //
                 followWithTimeout(gardenCollect(), 1),
                 waitMs(250),
-                instant(() -> shooterVelocity = 1520),
+                instant(() -> shooterVelocity = 1480),
                 shooterOn(),
 
                 // Drive to check goal position
+                instant(() -> FlowerMechanism.setPosition(0.2)),
                 follow(follower, checkGoal()),
 
-                // --- 1. EVALUATE LIMELIGHT & CHECK SHOT ---
+                // --- 1. SCAN FOR 1 SECOND & EVALUATE LIMELIGHT ---
+                instant(scanTimer::reset),
+                waitUntil(() -> scanTimer.seconds() >= 1.0),
                 instant(() -> {
                     shouldExtraShoot = isGoalUp();
                     if (shouldExtraShoot) {
@@ -265,6 +268,7 @@ public class TwoTipUpGarden extends LinearOpMode {
                 // -------------------------------------------------------------
 
                 // --- 3. SCORE 2 (Runs ONLY if extra shot did NOT occur) ---
+                instant(() -> FlowerMechanism.setPosition(0.2)),
                 follow(follower, score2()).until(() -> shouldExtraShoot),
                 executeShotSequence().until(() -> shouldExtraShoot),
                 // ---------------------------------------------------------

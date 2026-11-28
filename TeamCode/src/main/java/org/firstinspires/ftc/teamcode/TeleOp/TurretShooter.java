@@ -8,7 +8,7 @@ public class TurretShooter {
     public static final double SHOOTER_A = -0.00595183;
     public static final double SHOOTER_B = 1.01756;
     public static final double SHOOTER_C = -50.807;
-    public static final double SHOOTER_D = 2230.21;
+    public static final double SHOOTER_D = 2200.21;
     public static final double POS_SIDE_VEL_TRIM = -40;
     public static final double MAX_SHOOTER_VEL = 1700.0;
     public static final double SHOT_TIME = 0.65;

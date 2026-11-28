@@ -36,11 +36,15 @@ import java.util.List;
 public class GoalDownPartner extends LinearOpMode {
 
     private final ElapsedTime autoTimer = new ElapsedTime();
+    private final ElapsedTime pathTimer = new ElapsedTime();
     private boolean tagDetected = false;
 
     final int shooterVelocity = 1460;
     final int intakeVelocity = 2400;
     final int transferVelocity = 2800;
+    final double flowerUp = 0.025;
+    final double flowerDown = 0.35;
+
     private Follower follower;
     private DcMotor Shooter;
     private DcMotor Intake;
@@ -49,33 +53,50 @@ public class GoalDownPartner extends LinearOpMode {
     private Limelight3A limelight;
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
-    private final Pose start = poseFactory.of(62.6188, 134.2946, 270);
-    private final Pose wait = poseFactory.of(66, 72, 270);
-    private final Pose shoot = poseFactory.of(62, 7.659, 90);
-    private final Pose shootControl1 = poseFactory.of(92.1403, 78.9989, 0);
-    private final Pose shootSegment1Heading = poseFactory.of(60.8944, 7.6005, 270);
-    private final Pose shootSegment2Start = poseFactory.of(60.8944, 7.6005, -90);
-    private final Pose shootSegment2End = poseFactory.of(60.8944, 7.6005, 90);
-    private final Pose returnPose = poseFactory.of(66, 116, 180);
-    private final Pose returnPoseSegment1Heading = poseFactory.of(62, 116, 270);
-    private final Pose returnPoseSegment2Start = poseFactory.of(62, 116, 270);
-    private final Pose returnPoseSegment2End = poseFactory.of(62, 116, 180);
-    private final Pose park = poseFactory.of(18, 118, 180);
+    private final Pose start = poseFactory.of(58.3255, 134.2946, 270);
+    private final Pose flowerBuffer = poseFactory.of(47.1201, 119.2263, 90);
+    private final Pose flowerCollect = poseFactory.of(46.75, 128, 90);
+    private final Pose shoot2BufferStart = poseFactory.of(46.75, 128, 90);
+    private final Pose shoot2Buffer = poseFactory.of(58.6086, 111.2842, 270);
+    private final Pose shoot2 = poseFactory.of(60, 130, 270);
+    private final Pose waiting = poseFactory.of(62.1321, 58.8907, 270);
+    private final Pose parkBuffer = poseFactory.of(58.9942, 114.9753, -180);
+    private final Pose parkBufferSegment1Heading = poseFactory.of(58.9942, 114.9753, 270);
+    private final Pose parkBufferSegment2Start = poseFactory.of(58.9942, 114.9753, 270);
+    private final Pose parkBufferSegment2End = poseFactory.of(58.9942, 114.9753, 270);
+    private final Pose park = poseFactory.of(10.2807, 118.5632, 270);
 
-    public Path waiting() {
-        return Paths.line(start, wait).constant(wait);
+    public Path flowerBuffer() {
+        return Paths.line(start, flowerBuffer).linear(start, flowerBuffer);
     }
 
-    public Path shootPath() {
-        return Paths.curve(start, shootControl1, shoot).heading(Interpolator.piecewise().until(0.8, Interpolator.constant(shootSegment1Heading)).until(1, Interpolator.linear(shootSegment2Start, shootSegment2End)));
+    public Path flowerCollect() {
+        return Paths.line(flowerBuffer, flowerCollect).constant(flowerCollect);
+    }
+
+    public Path shoot2Buffer() {
+        return Paths.line(shoot2BufferStart, shoot2Buffer).linear(shoot2BufferStart, shoot2Buffer);
+    }
+
+    public Path shoot2() {
+        return Paths.line(shoot2Buffer, shoot2).constant(shoot2);
+    }
+
+    public Path waitingPath() {
+        return Paths.line(shoot2, waiting).constant(waiting);
     }
 
     public Path returnPose() {
-        return Paths.line(shoot, returnPose).heading(Interpolator.piecewise().until(0.75, Interpolator.constant(returnPoseSegment1Heading)).until(1, Interpolator.linear(returnPoseSegment2Start, returnPoseSegment2End)));
+        return Paths.line(waiting, parkBuffer).heading(Interpolator.piecewise().until(0.8, Interpolator.constant(parkBufferSegment1Heading)).until(1, Interpolator.linear(parkBufferSegment2Start, parkBufferSegment2End)));
+    }
+
+    // Alternate path directly from start pose to parkBuffer for emergency park
+    public Path emergencyParkBuffer() {
+        return Paths.line(start, parkBuffer).heading(Interpolator.piecewise().until(0.8, Interpolator.constant(parkBufferSegment1Heading)).until(1, Interpolator.linear(parkBufferSegment2Start, parkBufferSegment2End)));
     }
 
     public Path park() {
-        return Paths.line(returnPose, park).constant(park);
+        return Paths.line(parkBuffer, park).constant(park);
     }
 
     private Command stopShooting() {
@@ -97,11 +118,30 @@ public class GoalDownPartner extends LinearOpMode {
         return instant(() -> ((DcMotorEx) Shooter).setVelocity(shooterVelocity));
     }
 
+    private void transferHoldBack() {
+        Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        Transfer.setPower(-0.2);
+    }
+
     private void transferFeed() {
         if (Transfer.getMode() != DcMotor.RunMode.RUN_USING_ENCODER) {
             Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         }
         ((DcMotorEx) Transfer).setVelocity(transferVelocity);
+    }
+
+    private Command intakeOn() {
+        return instant(() -> {
+            ((DcMotorEx) Intake).setVelocity(intakeVelocity);
+            transferHoldBack();
+        });
+    }
+
+    private Command followWithTimeout(Path path) {
+        return sequential(
+                instant(pathTimer::reset),
+                follow(follower, path).until(() -> pathTimer.seconds() > 0.5)
+        );
     }
 
     // Bulletproof AprilTag check with null protection
@@ -122,7 +162,7 @@ public class GoalDownPartner extends LinearOpMode {
         return false;
     }
 
-    // Autonomous routine
+    // Autonomous routine with 25s timeout safeguard and direct emergency park path
     public Command autoRoutine() {
         return sequential(
                 instant(() -> {
@@ -130,7 +170,7 @@ public class GoalDownPartner extends LinearOpMode {
                     tagDetected = false;
                 }),
 
-                // Spin up shooter & set mechanism position while waiting for tag (up to 10s)
+                // Step 1: Wait until tag is seen OR 25 seconds elapsed (5 seconds left)
                 shooterOn(),
                 instant(() -> FlowerMechanism.setPosition(0.25)),
                 waitUntil(() -> {
@@ -138,13 +178,11 @@ public class GoalDownPartner extends LinearOpMode {
                         tagDetected = true;
                         return true;
                     }
-                    return autoTimer.seconds() >= 10.0;
+                    return autoTimer.seconds() >= 25.0;
                 }),
 
-                // --- BRANCH A: TAG WAS DETECTED WITHIN 10 SECONDS ---
-                waitMs(1000).until(() -> !tagDetected),
-
-                // Shoot Pre-Load //
+                // --- BRANCH A: TAG DETECTED (Normal Run) ---
+                waitMs(500).until(() -> !tagDetected),
                 instant(() -> {
                     if (tagDetected) {
                         FlowerMechanism.setPosition(0.025);
@@ -153,28 +191,48 @@ public class GoalDownPartner extends LinearOpMode {
                 startShooting().until(() -> !tagDetected),
                 waitMs(1500).until(() -> !tagDetected),
                 stopShooting().until(() -> !tagDetected),
-                // Shoot Pre-Load //
 
-                follow(follower, waiting()).until(() -> !tagDetected),
-                waitMs(7500).until(() -> !tagDetected),
+                // Step 2: Collect from flower
+                follow(follower, flowerBuffer()).until(() -> !tagDetected),
+                instant(() -> {
+                    if (tagDetected) {
+                        FlowerMechanism.setPosition(flowerDown);
+                    }
+                }).until(() -> !tagDetected),
+                intakeOn().until(() -> !tagDetected),
+                waitMs(250).until(() -> !tagDetected),
+                followWithTimeout(flowerCollect()).until(() -> !tagDetected),
+                waitMs(1000).until(() -> !tagDetected),
+
+                // Step 3: Drive to shooting pose and shoot
+                shooterOn().until(() -> !tagDetected),
+                follow(follower, shoot2Buffer()).until(() -> !tagDetected),
+                follow(follower, shoot2()).until(() -> !tagDetected),
+                startShooting().until(() -> !tagDetected),
+                waitMs(1500).until(() -> !tagDetected),
+                instant(() -> {
+                    if (tagDetected) {
+                        FlowerMechanism.setPosition(0.025);
+                    }
+                }).until(() -> !tagDetected),
+                stopShooting().until(() -> !tagDetected),
+
+                // Step 4: Drive to waiting pose and wait until 5 seconds left (25 seconds elapsed)
+                follow(follower, waitingPath()).until(() -> !tagDetected),
+                waitUntil(() -> !tagDetected || autoTimer.seconds() >= 25.0),
+
+                // Step 5: Park
                 follow(follower, returnPose()).until(() -> !tagDetected),
                 follow(follower, park()).until(() -> !tagDetected),
 
-                // --- BRANCH B: 10 SECONDS PASSED WITH NO TAG DETECTED ---
+                // --- BRANCH B: TIMEOUT REACHED WITH NO TAG (5s left -> Emergency Park from Start) ---
                 instant(() -> {
                     if (!tagDetected) {
                         stopShooting();
                         FlowerMechanism.setPosition(0.025);
                     }
                 }),
-                shooterOn(),
-                follow(follower, waiting()).until(() -> tagDetected),
-                // Follow shoot path and wait until path finishes completely before proceeding
-                follow(follower, shootPath()).until(() -> tagDetected),
-                startShooting().until(() -> tagDetected),
-                waitMs(1500).until(() -> tagDetected),
-                stopShooting().until(() -> tagDetected),
-                follow(follower, returnPose()).until(() -> tagDetected),
+                follow(follower, emergencyParkBuffer()).until(() -> tagDetected),
                 follow(follower, park()).until(() -> tagDetected)
         );
     }
@@ -222,7 +280,7 @@ public class GoalDownPartner extends LinearOpMode {
         // Transfer //
 
         turret.setPosition(0.52);
-        FlowerMechanism.setPosition(0);
+        FlowerMechanism.setPosition(flowerUp);
 
         waitForStart();
         schedule(autoRoutine());
