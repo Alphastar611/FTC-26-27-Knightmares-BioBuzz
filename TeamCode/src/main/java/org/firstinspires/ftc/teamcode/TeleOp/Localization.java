@@ -6,10 +6,11 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;
+import org.firstinspires.ftc.teamcode.Auto.PoseStorage; // Import PoseStorage
+import com.pedropathing.math.Pose;
 
 public class Localization {
 
-    // Default target values for manual re-localization via Back button
     public static final double DEFAULT_START_X = -7;
     public static final double DEFAULT_START_Y = 70.0;
     public static final double DEFAULT_START_HEADING = -90.0;
@@ -25,24 +26,34 @@ public class Localization {
     public double velX = 0, velY = 0, headingVel = 0;
     public boolean pinpointOK = false;
 
-    // 1. Standalone Constructor (Used if running TeleOp without Auto)
+    // 1. Standalone Constructor (Used if running TeleOp without Auto - resets IMU/Pose)
     public Localization(RobotHardware hw) {
         this.Hardware = hw;
         resetPose();
     }
 
-    // 2. Auto Handoff Constructor (Sets transferred auto pose instantly without wiping it)
-    public Localization(RobotHardware hw, double initialX, double initialY, double initialYaw) {
+    // 2. Auto Handoff Constructor (Pulls from PoseStorage file and NEVER resets IMU)
+    public Localization(RobotHardware hw, boolean useAutoPose) {
         this.Hardware = hw;
-        this.x = initialX;
-        this.y = initialY;
-        this.yaw = initialYaw;
 
-        Hardware.Pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, initialX, initialY, AngleUnit.DEGREES, initialYaw));
+        if (useAutoPose) {
+            // Read directly from the cached pose file saved during Autonomous
+            Pose savedPose = PoseStorage.readPose();
+            this.x = savedPose.x();
+            this.y = savedPose.y();
+            this.yaw = savedPose.heading();
+        } else {
+            this.x = DEFAULT_START_X;
+            this.y = DEFAULT_START_Y;
+            this.yaw = DEFAULT_START_HEADING;
+        }
+
+        // Sets position on the Pinpoint WITHOUT calling resetPosAndIMU() so tracking is never wiped
+        Hardware.Pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, this.x, this.y, AngleUnit.DEGREES, this.yaw));
         resetPending = false;
     }
 
-    // Manual re-localization trigger (resets IMU and snaps back to DEFAULT constants after 500ms)
+    // Manual re-localization trigger (only resets if explicitly called)
     public void resetPose() {
         Hardware.Pinpoint.resetPosAndIMU();
         resetTimer.reset();
@@ -54,7 +65,6 @@ public class Localization {
     }
 
     public void update() {
-        // If driver pressed Back to re-localize, apply DEFAULT starting coordinates after 500ms
         if (resetPending && resetTimer.milliseconds() >= 500) {
             Hardware.Pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, DEFAULT_START_X, DEFAULT_START_Y, AngleUnit.DEGREES, DEFAULT_START_HEADING));
             resetPending = false;

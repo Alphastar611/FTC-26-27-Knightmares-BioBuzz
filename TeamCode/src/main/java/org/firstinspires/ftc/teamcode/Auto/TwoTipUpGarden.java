@@ -372,6 +372,9 @@ public class TwoTipUpGarden extends LinearOpMode {
             follower.update();
             Scheduler.execute();
 
+            // Continuously save live pose to file so it survives OpMode stops
+            PoseStorage.savePose(follower.pose());
+
             LLResult result = limelight.getLatestResult();
             boolean targetVisible = result != null && result.isValid();
 

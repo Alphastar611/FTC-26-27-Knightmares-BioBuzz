@@ -10,13 +10,12 @@ public class MainTeleOp extends LinearOpMode {
     @Override
     public void runOpMode() {
         RobotHardware Hardware = new RobotHardware();
-        Hardware.init(hardwareMap);
 
-        // --- Auto Pose Handoff Integration ---
-        Localization localization;
+        // Initialize hardware AND automatically pass the saved Auto pose into the Pinpoint (true = use auto pose)
+        Hardware.init(hardwareMap, true);
 
-            // Standalone run uses default START constants
-        localization = new Localization(Hardware);
+        // Localization reads the current Pinpoint position set during hardware init without resetting it
+        Localization localization = new Localization(Hardware);
 
         DriveTrain drivetrain = new DriveTrain(Hardware);
         Feeder feeder = new Feeder(Hardware);
@@ -30,7 +29,7 @@ public class MainTeleOp extends LinearOpMode {
 
         // Initialization Loop: Check starting pose on Driver Station before hitting Play
         while (!isStarted() && !isStopRequested()) {
-            telemetry.addData("Status", "Ready");
+            telemetry.addData("Status", "Ready (Auto Handoff Active)");
             telemetry.addData("Start Pose", "(%.1f, %.1f) @ %.1f°", localization.x, localization.y, localization.yaw);
             telemetry.update();
             sleep(50);
