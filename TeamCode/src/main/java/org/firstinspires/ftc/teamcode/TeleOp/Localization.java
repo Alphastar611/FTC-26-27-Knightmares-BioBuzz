@@ -6,8 +6,6 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;
-import org.firstinspires.ftc.teamcode.Auto.PoseStorage; // Import PoseStorage
-import com.pedropathing.math.Pose;
 
 public class Localization {
 
@@ -26,34 +24,24 @@ public class Localization {
     public double velX = 0, velY = 0, headingVel = 0;
     public boolean pinpointOK = false;
 
-    // 1. Standalone Constructor (Used if running TeleOp without Auto - resets IMU/Pose)
+    // Reads whatever position is currently on the Pinpoint (set by RobotHardware init)
     public Localization(RobotHardware hw) {
         this.Hardware = hw;
-        resetPose();
-    }
-
-    // 2. Auto Handoff Constructor (Pulls from PoseStorage file and NEVER resets IMU)
-    public Localization(RobotHardware hw, boolean useAutoPose) {
-        this.Hardware = hw;
-
-        if (useAutoPose) {
-            // Read directly from the cached pose file saved during Autonomous
-            Pose savedPose = PoseStorage.readPose();
-            this.x = savedPose.x();
-            this.y = savedPose.y();
-            this.yaw = savedPose.heading();
-        } else {
-            this.x = DEFAULT_START_X;
-            this.y = DEFAULT_START_Y;
-            this.yaw = DEFAULT_START_HEADING;
-        }
-
-        // Sets position on the Pinpoint WITHOUT calling resetPosAndIMU() so tracking is never wiped
-        Hardware.Pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, this.x, this.y, AngleUnit.DEGREES, this.yaw));
+        try {
+            Hardware.Pinpoint.update();
+            double px = Hardware.Pinpoint.getPosX(DistanceUnit.INCH);
+            double py = Hardware.Pinpoint.getPosY(DistanceUnit.INCH);
+            double heading = Hardware.Pinpoint.getHeading(AngleUnit.DEGREES);
+            if (Double.isFinite(px) && Double.isFinite(py) && Double.isFinite(heading)) {
+                this.x = px;
+                this.y = py;
+                this.yaw = heading;
+            }
+        } catch (Exception ignored) {}
         resetPending = false;
     }
 
-    // Manual re-localization trigger (only resets if explicitly called)
+    // Manual re-localization trigger (resets IMU and snaps back to DEFAULT constants after 500ms)
     public void resetPose() {
         Hardware.Pinpoint.resetPosAndIMU();
         resetTimer.reset();

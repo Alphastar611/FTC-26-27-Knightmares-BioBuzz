@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.TeleOp;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import org.firstinspires.ftc.teamcode.Auto.PoseStorage;
 
 @TeleOp(name = "MainTeleOp")
 public class MainTeleOp extends LinearOpMode {
@@ -11,10 +12,9 @@ public class MainTeleOp extends LinearOpMode {
     public void runOpMode() {
         RobotHardware Hardware = new RobotHardware();
 
-        // Initialize hardware AND automatically pass the saved Auto pose into the Pinpoint (true = use auto pose)
+        // Initialize hardware with auto pose handoff enabled
         Hardware.init(hardwareMap, true);
 
-        // Localization reads the current Pinpoint position set during hardware init without resetting it
         Localization localization = new Localization(Hardware);
 
         DriveTrain drivetrain = new DriveTrain(Hardware);
@@ -27,10 +27,17 @@ public class MainTeleOp extends LinearOpMode {
 
         telemetry.setMsTransmissionInterval(100);
 
-        // Initialization Loop: Check starting pose on Driver Station before hitting Play
+        // --- DEBUG INITIALIZATION LOOP ---
+        // Watch your Driver Station screen here! It will tell you if Auto pose was loaded.
         while (!isStarted() && !isStopRequested()) {
-            telemetry.addData("Status", "Ready (Auto Handoff Active)");
-            telemetry.addData("Start Pose", "(%.1f, %.1f) @ %.1f°", localization.x, localization.y, localization.yaw);
+            telemetry.addData("Handoff Status", PoseStorage.hasAutoPose ? "Auto Pose Loaded!" : "No Auto Run (Using Defaults)");
+            if (PoseStorage.hasAutoPose && PoseStorage.currentPose != null) {
+                telemetry.addData("Cached Auto Pose", "(%.1f, %.1f) @ %.1f°",
+                        PoseStorage.currentPose.x(),
+                        PoseStorage.currentPose.y(),
+                        PoseStorage.currentPose.heading());
+            }
+            telemetry.addData("Current Pinpoint Pose", "(%.1f, %.1f) @ %.1f°", localization.x, localization.y, localization.yaw);
             telemetry.update();
             sleep(50);
         }
@@ -64,7 +71,6 @@ public class MainTeleOp extends LinearOpMode {
             localization.update();
             drivetrain.update(gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x);
 
-            // Feeder gated by turretInRange safety check
             feeder.update(
                     gamepad1.right_trigger,
                     gamepad1.left_trigger,

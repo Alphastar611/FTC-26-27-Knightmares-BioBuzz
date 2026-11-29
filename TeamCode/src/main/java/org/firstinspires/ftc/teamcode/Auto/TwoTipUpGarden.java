@@ -329,6 +329,10 @@ public class TwoTipUpGarden extends LinearOpMode {
         follower.setPose(start);
         follower.update();
 
+        // --- INSTANTLY CACHE RAW START POSE ON INIT ---
+        PoseStorage.currentPose = follower.pose();
+        PoseStorage.hasAutoPose = true;
+
         Shooter = hardwareMap.get(DcMotor.class, "Shooter");
         Intake = hardwareMap.get(DcMotor.class, "Intake");
         Transfer = hardwareMap.get(DcMotor.class, "Transfer");
@@ -372,8 +376,9 @@ public class TwoTipUpGarden extends LinearOpMode {
             follower.update();
             Scheduler.execute();
 
-            // Continuously save live pose to file so it survives OpMode stops
-            PoseStorage.savePose(follower.pose());
+            // --- CONTINUOUSLY CACHE RAW LIVE POSE ---
+            PoseStorage.currentPose = follower.pose();
+            PoseStorage.hasAutoPose = true;
 
             LLResult result = limelight.getLatestResult();
             boolean targetVisible = result != null && result.isValid();

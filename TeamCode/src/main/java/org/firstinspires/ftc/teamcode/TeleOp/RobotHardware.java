@@ -13,8 +13,7 @@ import java.util.List;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
-import org.firstinspires.ftc.teamcode.Auto.PoseStorage; // Import PoseStorage
-import com.pedropathing.math.Pose;
+import org.firstinspires.ftc.teamcode.Auto.PoseStorage;
 
 public class RobotHardware {
 
@@ -25,19 +24,14 @@ public class RobotHardware {
     public GoBildaPinpointDriver Pinpoint;
     public List<LynxModule> hubs;
 
-    // Staggered refresh counter (updates 1 device every 30ms to avoid bus spikes)
     public int refreshSlot = -1;
     private int nextRefreshSlot = 0;
     private final ElapsedTime refreshTimer = new ElapsedTime();
 
-    // Default starting fallback if run without auto
-    public static final double DEFAULT_START_X = -7;
-    public static final double DEFAULT_START_Y = 70.0;
-    public static final double DEFAULT_START_HEADING = -90.0;
+    public void init(HardwareMap hwMap) {
+        init(hwMap, false);
+    }
 
-    // Standard init (Defaults to manual/standalone start)
-
-    // Init overload with automatic Autonomous pose handoff option
     public void init(HardwareMap hwMap, boolean useAutoPose) {
         Shooter = hwMap.get(DcMotorEx.class, "Shooter");
         Intake = hwMap.get(DcMotorEx.class, "Intake");
@@ -55,41 +49,46 @@ public class RobotHardware {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
 
-        // Pinpoint setup
         Pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
         Pinpoint.setEncoderDirections(
                 GoBildaPinpointDriver.EncoderDirection.FORWARD,
                 GoBildaPinpointDriver.EncoderDirection.REVERSED);
         Pinpoint.setOffsets(0, -2.5, DistanceUnit.INCH);
 
-        // --- POSE HANDOFF INTEGRATION VIA FILE CACHE ---
-        if (useAutoPose) {
-            Pose savedPose = PoseStorage.readPose();
-            // Instantly sync Pinpoint coordinates from file WITHOUT resetting IMU/hardware
-            Pinpoint.setPosition(new Pose2D(
-                    DistanceUnit.INCH,
-                    savedPose.x(),
-                    savedPose.y(),
-                    AngleUnit.DEGREES,
-                    savedPose.heading()
-            ));
-        } else {
-            // Default standalone position
-            Pinpoint.setPosition(new Pose2D(
-                    DistanceUnit.INCH,
-                    DEFAULT_START_X,
-                    DEFAULT_START_Y,
-                    AngleUnit.DEGREES,
-                    DEFAULT_START_HEADING
-            ));
+        // Wait up to 500ms for Pinpoint to reach READY state before applying pose
+        ElapsedTime pinpointTimer = new ElapsedTime();
+        while (pinpointTimer.milliseconds() < 500) {
+            Pinpoint.update();
+            if (Pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY) {
+                break;
+            }
         }
 
-        // Velocity motors
+        // --- POSE HANDOFF & COORDINATE CONVERSION ---
+        if (useAutoPose && PoseStorage.hasAutoPose && PoseStorage.currentPose != null) {
+            double autoX = PoseStorage.currentPose.x();
+            double autoY = PoseStorage.currentPose.y();
+            double autoHeadingDeg = Math.toDegrees(PoseStorage.currentPose.heading());
+
+            // Convert Auto frame [0, 144] to Tele-Op frame [-72, 72]
+            double teleX = autoY - 72.0;
+            double teleY = 72.0 - autoX;
+            double teleHeading = autoHeadingDeg - 90.0;
+
+            Pinpoint.setPosition(new Pose2D(
+                    DistanceUnit.INCH,
+                    teleX,
+                    teleY,
+                    AngleUnit.DEGREES,
+                    teleHeading
+            ));
+            Pinpoint.update();
+        }
+
         setupVelocityMotor(Shooter, DcMotor.Direction.REVERSE, 50, 14);
         setupVelocityMotor(Intake, DcMotor.Direction.REVERSE, 30, 16);
         setupVelocityMotor(Transfer, DcMotor.Direction.FORWARD, 30, 14);
 
-        // Drive motors
         FR.setDirection(DcMotor.Direction.REVERSE);
         BR.setDirection(DcMotor.Direction.REVERSE);
         FL.setDirection(DcMotor.Direction.FORWARD);
@@ -100,10 +99,8 @@ public class RobotHardware {
         FR.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         BR.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
 
-        // Servos
         Turret.setPwmRange(new PwmControl.PwmRange(500, 2500));
         Turret.setDirection(Servo.Direction.REVERSE);
-
         FlowerMechanism.setDirection(Servo.Direction.FORWARD);
 
         refreshTimer.reset();
