@@ -72,7 +72,7 @@ public class RobotHardware {
 
             // Convert Auto frame [0, 144] to Tele-Op frame [-72, 72]
             double teleX = autoY - 72.0;
-            double teleY = 72.0 - autoX;
+            double teleY = (72.0 - autoX) + 4;
             double teleHeading = autoHeadingDeg - 90.0;
 
             Pinpoint.setPosition(new Pose2D(

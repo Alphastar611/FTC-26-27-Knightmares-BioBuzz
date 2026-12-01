@@ -35,7 +35,7 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final ElapsedTime shooterSpinTimer = new ElapsedTime(); // Safety timer for shooter ramp-up
     private final ElapsedTime scanTimer = new ElapsedTime(); // Timer for minimum scan duration
 
-    int shooterVelocity = 1480;
+    int shooterVelocity = 1520;
     int intakeVelocity = 1000;
     final int transferVelocity = 2000;
     final double flowerUp = 0.025;
@@ -220,7 +220,7 @@ public class TwoTipUpGarden extends LinearOpMode {
                 // Grab from garden //
                 followWithTimeout(gardenCollect(), 1),
                 waitMs(250),
-                instant(() -> shooterVelocity = 1480),
+                instant(() -> shooterVelocity = 1520),
                 shooterOn(),
 
                 // Drive to check goal position
@@ -376,16 +376,19 @@ public class TwoTipUpGarden extends LinearOpMode {
             follower.update();
             Scheduler.execute();
 
-            // --- CONTINUOUSLY CACHE RAW LIVE POSE ---
-            PoseStorage.currentPose = follower.pose();
-            PoseStorage.hasAutoPose = true;
+            // --- ONLY CACHE IF WE ARE ACTIVELY RUNNING AND POSE IS VALID ---
+            Pose current = follower.pose();
+            if (!isStopRequested() && (current.x() != 0 || current.y() != 0)) {
+                PoseStorage.currentPose = current;
+                PoseStorage.hasAutoPose = true;
+            }
 
             LLResult result = limelight.getLatestResult();
             boolean targetVisible = result != null && result.isValid();
 
-            telemetry.addData("x", follower.pose().x());
-            telemetry.addData("y", follower.pose().y());
-            telemetry.addData("heading", follower.pose().heading());
+            telemetry.addData("x", current.x());
+            telemetry.addData("y", current.y());
+            telemetry.addData("heading", current.heading());
             telemetry.addData("Shooter Velocity", ((DcMotorEx) Shooter).getVelocity());
             telemetry.addData("Limelight Target Valid", targetVisible);
 
@@ -395,6 +398,13 @@ public class TwoTipUpGarden extends LinearOpMode {
             }
 
             telemetry.update();
+        }
+
+        // Final safety check outside the loop upon termination
+        Pose finalPose = follower.pose();
+        if (finalPose.x() != 0 || finalPose.y() != 0) {
+            PoseStorage.currentPose = finalPose;
+            PoseStorage.hasAutoPose = true;
         }
 
         follower.update();
