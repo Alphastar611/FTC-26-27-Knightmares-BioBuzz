@@ -28,7 +28,6 @@ public class MainTeleOp extends LinearOpMode {
         telemetry.setMsTransmissionInterval(100);
 
         // --- DEBUG INITIALIZATION LOOP ---
-        // Watch your Driver Station screen here! It will tell you if Auto pose was loaded.
         while (!isStarted() && !isStopRequested()) {
             telemetry.addData("Handoff Status", PoseStorage.hasAutoPose ? "Auto Pose Loaded!" : "No Auto Run (Using Defaults)");
             if (PoseStorage.hasAutoPose && PoseStorage.currentPose != null) {
@@ -71,15 +70,23 @@ public class MainTeleOp extends LinearOpMode {
             if (gamepad2.yWasPressed()) feeder.adjustFlowerDownPos(-0.005);
             if (gamepad2.aWasPressed()) feeder.adjustFlowerDownPos(+0.005);
 
+            // Operator X Button Signal (Rumble & Green LED on Gamepad 2)
+            if (gamepad2.xWasPressed()) {
+                gamepad2.setLedColor(0.0, 1.0, 0.0, 2000);
+                gamepad2.rumble(0.7, 0.7, 500);
+            }
+
             // Update Subsystems
             localization.update();
             drivetrain.update(gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x);
 
+            // Feeder update (passes gamepad1 for current monitoring, rumble, and LED feedback)
             feeder.update(
                     gamepad1.right_trigger,
                     gamepad1.left_trigger,
                     gamepad1.right_bumper,
-                    turretShooter.turretInRange
+                    turretShooter.turretInRange,
+                    gamepad1
             );
 
             if (turretShooter.update(localization)) {

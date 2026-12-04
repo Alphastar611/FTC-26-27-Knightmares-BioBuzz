@@ -14,6 +14,9 @@ public class TurretShooter {
     public static final double SHOT_TIME = 0.65;
     public static final double MAX_VEL_CORRECTION = 300.0;
 
+    // Slew-rate limit for shooter velocity smoothing (ticks/sec^2)
+    public static final double MAX_ACCEL_PER_SEC = 3000.0;
+
     // Goal & Turret Geometry
     public static final double BASE_GOAL_X_NEG = -10.0;
     public static final double BASE_GOAL_X_POS = 10.0;
@@ -29,9 +32,9 @@ public class TurretShooter {
 
     private final RobotHardware hw;
 
-    public boolean turretOn = false;
-    public boolean shooterOn = false;
-    public boolean turretInRange = true; // Exposes whether turret is safely aligned
+    public boolean turretOn = true;
+    public boolean shooterOn = true;
+    public boolean turretInRange = true;
     public int headingOffset = 0;
     public int velocityOffset = 0;
 
@@ -42,6 +45,8 @@ public class TurretShooter {
     public double velCorrection = 0;
     public double targetTicks = 0.52;
 
+    private double smoothedTargetVel = 0;
+    private long lastLoopTimeNs = 0;
     private boolean wasOutOfRange = false;
     private boolean lastShooterOff = false;
     private double lastTurretPos = Double.NaN;
@@ -57,16 +62,21 @@ public class TurretShooter {
     public void adjustVelocity(int delta) { velocityOffset += delta; }
 
     public double getCommandedVelocity() {
-        return shooterOn ? clamp(targetVel + velCorrection + velocityOffset, 0, MAX_SHOOTER_VEL) : 0;
+        return shooterOn ? smoothedTargetVel : 0;
     }
 
     public double getActualVelocity() {
         return shooterOn ? hw.Shooter.getVelocity() : 0;
     }
 
-    /** Updates aiming math and hardware; returns true on the frame the turret hits its travel limit. */
+    /** Updates aiming math, shoot-on-the-move prediction, and hardware; returns true on travel limit. */
     public boolean update(Localization loc) {
         boolean triggerRumble = false;
+
+        // Calculate loop delta time for accurate slew-rate limiting
+        long nowNs = System.nanoTime();
+        double dt = (lastLoopTimeNs == 0) ? 0.02 : clamp((nowNs - lastLoopTimeNs) / 1e9, 0.001, 0.1);
+        lastLoopTimeNs = nowNs;
 
         if (!loc.pinpointOK) {
             targetTicks = 0.5;
@@ -96,23 +106,24 @@ public class TurretShooter {
             double dy = goalY - turretY;
             distance = Math.sqrt(dx * dx + dy * dy);
 
+            // Shoot-on-the-move kinematic projection (Virtual Target Offset)
             double vDeltaX = dx - loc.velX * SHOT_TIME;
             double vDeltaY = dy - loc.velY * SHOT_TIME;
             double virtualDist = Math.sqrt(vDeltaX * vDeltaX + vDeltaY * vDeltaY);
 
-            // 3. Shooter Velocity
+            // 3. Shooter Velocity & Correction
             double sideVelTrim = (loc.x > 0) ? POS_SIDE_VEL_TRIM : 0;
             double baseCurveVel = ((SHOOTER_A * distance + SHOOTER_B) * distance + SHOOTER_C) * distance + SHOOTER_D;
             targetVel = baseCurveVel + sideVelTrim;
             velCorrection = clamp((virtualDist - distance) / SHOT_TIME, -MAX_VEL_CORRECTION, MAX_VEL_CORRECTION);
 
-            // 4. Turret Angle
+            // 4. Turret Angle with Lead Compensation
             double targetAngle = AngleUnit.DEGREES.normalize(Math.toDegrees(Math.atan2(vDeltaY, vDeltaX)) + 180);
             double leadAngle = clamp(TURRET_KF * loc.headingVel, -15, 15);
             double rawTurret = (((targetAngle - leadAngle) - loc.yaw) % 360 + 360) % 360;
 
             boolean inRange = rawTurret <= SERVO_MAX_RANGE;
-            turretInRange = inRange; // Store alignment state
+            turretInRange = inRange;
 
             double sideHeadTrim = (loc.x > 0) ? POS_SIDE_HEADING_TRIM : 0;
             double normalized = inRange
@@ -134,16 +145,22 @@ public class TurretShooter {
         }
 
         if (shooterOn) {
-            double cmdVel = getCommandedVelocity();
-            if (hw.needsWrite(cmdVel, lastShooterVel, 5.0, 8)) {
-                hw.Shooter.setVelocity(cmdVel);
-                lastShooterVel = cmdVel;
+            double rawCmdVel = clamp(targetVel + velCorrection + velocityOffset, 0, MAX_SHOOTER_VEL);
+            double maxDelta = MAX_ACCEL_PER_SEC * dt;
+            smoothedTargetVel += clamp(rawCmdVel - smoothedTargetVel, -maxDelta, maxDelta);
+
+            if (hw.needsWrite(smoothedTargetVel, lastShooterVel, 5.0, 8)) {
+                hw.Shooter.setVelocity(smoothedTargetVel);
+                lastShooterVel = smoothedTargetVel;
                 lastShooterOff = false;
             }
-        } else if (hw.refreshSlot == 8 || !lastShooterOff) {
-            hw.Shooter.setPower(0);
-            lastShooterOff = true;
-            lastShooterVel = Double.NaN;
+        } else {
+            smoothedTargetVel = 0;
+            if (hw.refreshSlot == 8 || !lastShooterOff) {
+                hw.Shooter.setPower(0);
+                lastShooterOff = true;
+                lastShooterVel = Double.NaN;
+            }
         }
 
         return triggerRumble;

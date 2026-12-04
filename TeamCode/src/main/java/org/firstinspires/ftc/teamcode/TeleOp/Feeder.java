@@ -1,28 +1,34 @@
 package org.firstinspires.ftc.teamcode.TeleOp;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.util.Range;
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 
 public class Feeder {
 
-    public static final double INTAKE_VEL = 2400.0;
     public static final double TRANSFER_FEED_VEL = 2800.0;
     public static final double TRANSFER_IDLE_POWER = -0.15;
+
+    // Threshold in Amps - tune this by testing what current your motor pulls when holding an element
+    public static final double CURRENT_JAM_THRESHOLD = 5.0;
 
     private final RobotHardware Hardware;
     public boolean flowerOn = false;
 
-    // Adjustable flower down position (starts at default 0.35)
     private double flowerDownPos = 0.35;
-
     private boolean isFeeding = false;
     private boolean lastTransferWasVel = true;
-    private double lastIntakeVel = Double.NaN;
+    private double lastIntakePower = Double.NaN;
     private double lastTransferCmd = Double.NaN;
     private double lastFlowerPos = Double.NaN;
 
+    // Flag to ensure rumble/LED only triggers once per pickup event
+    private boolean hasTriggeredFeedback = false;
+
     public Feeder(RobotHardware hw) {
         this.Hardware = hw;
+        Hardware.Intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
     }
 
     public void toggleFlower() {
@@ -30,7 +36,6 @@ public class Feeder {
     }
 
     public void adjustFlowerDownPos(double delta) {
-        // Clamps between 0.0 and 1.0 to protect the servo from out-of-bounds commands
         flowerDownPos = Range.clip(flowerDownPos + delta, 0.0, 1.0);
     }
 
@@ -38,15 +43,15 @@ public class Feeder {
         return flowerDownPos;
     }
 
-    public void update(double rightTrigger, double leftTrigger, boolean rightBumper, boolean turretInRange) {
-        // Trigger hysteresis with safety check: prevents feeding if turret is out of range or wrapping
+    public void update(double rightTrigger, double leftTrigger, boolean rightBumper, boolean turretInRange, Gamepad driverGamepad) {
+        // Trigger hysteresis with safety check
         if (!isFeeding && rightTrigger > 0.15 && turretInRange) {
             isFeeding = true;
         } else if (isFeeding && (rightTrigger < 0.05 || !turretInRange)) {
             isFeeding = false;
         }
 
-        // Transfer (slot 4)
+        // Transfer logic...
         if (isFeeding) {
             if (!lastTransferWasVel) {
                 Hardware.Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
@@ -67,17 +72,42 @@ public class Feeder {
             }
         }
 
-        // Intake (slot 5)
-        double intakeTrigger = Math.abs(leftTrigger) < DriveTrain.STICK_DEADBAND ? 0 : leftTrigger;
-        double intakeCmd = isFeeding ? INTAKE_VEL
-                : rightBumper ? -INTAKE_VEL
-                : intakeTrigger * INTAKE_VEL;
-        if (Hardware.needsWrite(intakeCmd, lastIntakeVel, 5.0, 5)) {
-            Hardware.Intake.setVelocity(intakeCmd);
-            lastIntakeVel = intakeCmd;
+        // Intake power logic
+        double triggerDiff = leftTrigger - rightTrigger;
+        double intakePower = isFeeding ? 1.0
+                : rightBumper ? -1.0
+                : (Math.abs(triggerDiff) < DriveTrain.STICK_DEADBAND ? 0.0 : triggerDiff);
+
+        if (Hardware.needsWrite(intakePower, lastIntakePower, 0.001, 5)) {
+            Hardware.Intake.setPower(intakePower);
+            lastIntakePower = intakePower;
         }
 
-        // Flower servo (slot 7)
+        // --- CURRENT MONITORING & CONTROLLER FEEDBACK ---
+        double intakeCurrent = Hardware.Intake.getCurrent(CurrentUnit.AMPS);
+
+        // Check if intake is actively pulling in an element and current spikes past threshold
+        if (intakePower > 0.1 && intakeCurrent > CURRENT_JAM_THRESHOLD) {
+            if (!hasTriggeredFeedback) {
+                // Turn PS5 controller light Red for 1.5 seconds (RGB values range from 0.0 to 1.0)
+                driverGamepad.setLedColor(1.0, 0.0, 0.0, 1500);
+
+                // Rumble both motors at 80% intensity for 400 milliseconds
+                driverGamepad.rumble(0.8, 0.8, 400);
+
+                hasTriggeredFeedback = true; // Lock so it doesn't repeat continuously while holding
+            }
+        } else {
+            // Reset the trigger flag once the intake stops or reverses
+            if (intakePower <= 0.0) {
+                hasTriggeredFeedback = false;
+                // Optional: reset LED back to default blue/white when idle
+                // driverGamepad.setLedColor(0.0, 0.0, 1.0, Gamepad.LED_DURATION_CONTINUOUS);
+            }
+        }
+        // ------------------------------------------------
+
+        // Flower servo logic
         double flowerCmd = flowerOn ? flowerDownPos : 0.025;
         if (Hardware.needsWrite(flowerCmd, lastFlowerPos, 0.001, 7)) {
             Hardware.FlowerMechanism.setPosition(flowerCmd);
