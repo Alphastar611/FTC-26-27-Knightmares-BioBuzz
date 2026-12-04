@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.TeleOp;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.util.Range;
 
 public class Feeder {
 
@@ -10,6 +11,9 @@ public class Feeder {
 
     private final RobotHardware Hardware;
     public boolean flowerOn = false;
+
+    // Adjustable flower down position (starts at default 0.35)
+    private double flowerDownPos = 0.35;
 
     private boolean isFeeding = false;
     private boolean lastTransferWasVel = true;
@@ -23,6 +27,15 @@ public class Feeder {
 
     public void toggleFlower() {
         flowerOn = !flowerOn;
+    }
+
+    public void adjustFlowerDownPos(double delta) {
+        // Clamps between 0.0 and 1.0 to protect the servo from out-of-bounds commands
+        flowerDownPos = Range.clip(flowerDownPos + delta, 0.0, 1.0);
+    }
+
+    public double getFlowerDownPos() {
+        return flowerDownPos;
     }
 
     public void update(double rightTrigger, double leftTrigger, boolean rightBumper, boolean turretInRange) {
@@ -65,7 +78,7 @@ public class Feeder {
         }
 
         // Flower servo (slot 7)
-        double flowerCmd = flowerOn ? 0.35 : 0.025;
+        double flowerCmd = flowerOn ? flowerDownPos : 0.025;
         if (Hardware.needsWrite(flowerCmd, lastFlowerPos, 0.001, 7)) {
             Hardware.FlowerMechanism.setPosition(flowerCmd);
             lastFlowerPos = flowerCmd;

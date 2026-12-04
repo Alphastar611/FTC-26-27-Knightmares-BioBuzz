@@ -67,6 +67,10 @@ public class MainTeleOp extends LinearOpMode {
             if (gamepad2.dpadDownWasPressed()) turretShooter.adjustVelocity(-20);
             if (gamepad2.dpadUpWasPressed()) turretShooter.adjustVelocity(20);
 
+            // Flower Down Position Live Trim (Gamepad 2 Y / A)
+            if (gamepad2.yWasPressed()) feeder.adjustFlowerDownPos(-0.005);
+            if (gamepad2.aWasPressed()) feeder.adjustFlowerDownPos(+0.005);
+
             // Update Subsystems
             localization.update();
             drivetrain.update(gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x);
@@ -93,6 +97,8 @@ public class MainTeleOp extends LinearOpMode {
                 telemetry.addData("Turret In Range", turretShooter.turretInRange);
                 telemetry.addData("Trims (Vel / Head)", "%d / %d",
                         turretShooter.velocityOffset, turretShooter.headingOffset);
+                telemetry.addData("Flower Down Pos", "%.3f (%s)",
+                        feeder.getFlowerDownPos(), feeder.flowerOn ? "DOWN" : "UP");
                 telemetry.addData("Pinpoint OK", localization.pinpointOK);
                 telemetry.update();
                 telemetryTimer.reset();

@@ -35,11 +35,11 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final ElapsedTime shooterSpinTimer = new ElapsedTime(); // Safety timer for shooter ramp-up
     private final ElapsedTime scanTimer = new ElapsedTime(); // Timer for minimum scan duration
 
-    int shooterVelocity = 1520;
-    int intakeVelocity = 1000;
+    int shooterVelocity = 1500;
+    int intakeVelocity = 1600;
     final int transferVelocity = 2000;
     final double flowerUp = 0.025;
-    final double flowerDown = 0.35;
+    final double flowerDown = 0.425;
     private Follower follower;
     private DcMotor Shooter;
     private DcMotor Intake;
@@ -60,8 +60,8 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final Pose score2Control1 = poseFactory.of(45, 16.7905, 0);
     private final Pose score2Segment1Heading = poseFactory.of(34, 130, 270);
     private final Pose score2Segment2Start = poseFactory.of(34, 130, -90);
-    private final Pose score2Segment2End = poseFactory.of(34, 130, 300);
-    private final Pose flower1BufferStart = poseFactory.of(34, 130, 300);
+    private final Pose score2Segment2End = poseFactory.of(34, 130, 295);
+    private final Pose flower1BufferStart = poseFactory.of(34, 130, 295);
     private final Pose flower1Buffer = poseFactory.of(24, 50, 180);
     private final Pose flower1Collect = poseFactory.of(8, 50, 180);
     private final Pose score3 = poseFactory.of(34, 130, -55);
@@ -69,14 +69,14 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final Pose score3Segment1Start = poseFactory.of(34, 130, 180);
     private final Pose score3Segment1End = poseFactory.of(34, 130, 210);
     private final Pose score3Segment3Start = poseFactory.of(34, 130, -93.4927);
-    private final Pose score3Segment3End = poseFactory.of(34, 130, 300);
-    private final Pose flower2BufferStart = poseFactory.of(34, 130, 300);
+    private final Pose score3Segment3End = poseFactory.of(34, 130, 295);
+    private final Pose flower2BufferStart = poseFactory.of(34, 130, 295);
     private final Pose flower2Buffer = poseFactory.of(46.75, 120, 90);
     private final Pose flower2Collect = poseFactory.of(50, 134, 90);
     private final Pose shoot4Start = poseFactory.of(50, 134, 90);
     private final Pose shoot4 = poseFactory.of(34, 130, 300);
     private final Pose shoot4Control1 = poseFactory.of(39.4855, 117.5357, 0);
-    private final Pose parkStart = poseFactory.of(34, 130, 300);
+    private final Pose parkStart = poseFactory.of(34, 130, 295);
     private final Pose park = poseFactory.of(12, 108, 270);
 
     public Path shootPreload() {
@@ -220,7 +220,7 @@ public class TwoTipUpGarden extends LinearOpMode {
                 // Grab from garden //
                 followWithTimeout(gardenCollect(), 1),
                 waitMs(250),
-                instant(() -> shooterVelocity = 1520),
+                instant(() -> shooterVelocity = 1500),
                 shooterOn(),
 
                 // Drive to check goal position
@@ -233,7 +233,7 @@ public class TwoTipUpGarden extends LinearOpMode {
                 instant(() -> {
                     shouldExtraShoot = isGoalUp();
                     if (shouldExtraShoot) {
-                        FlowerMechanism.setPosition(0.2);
+                        FlowerMechanism.setPosition(0.025);
                         shooterSpinTimer.reset();
                     }
                 }),
