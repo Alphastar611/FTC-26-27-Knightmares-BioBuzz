@@ -59,6 +59,10 @@ public class MainTeleOp extends LinearOpMode {
             if (gamepad1.aWasPressed()) turretShooter.toggleTurret();
             if (gamepad1.bWasPressed()) turretShooter.toggleShooter();
             if (gamepad1.leftBumperWasPressed()) feeder.toggleFlower();
+            if (gamepad1.rightStickButtonWasPressed()) {
+                drivetrain.setFieldCentric(!drivetrain.isFieldCentric());
+                gamepad1.rumble(100);
+            }
 
             // Driver 2 Live Trims
             if (gamepad2.dpadRightWasPressed()) turretShooter.adjustHeading(-5);
@@ -67,18 +71,27 @@ public class MainTeleOp extends LinearOpMode {
             if (gamepad2.dpadUpWasPressed()) turretShooter.adjustVelocity(20);
 
             // Flower Down Position Live Trim (Gamepad 2 Y / A)
-            if (gamepad2.yWasPressed()) feeder.adjustFlowerDownPos(-0.005);
-            if (gamepad2.aWasPressed()) feeder.adjustFlowerDownPos(+0.005);
+            if (gamepad2.yWasPressed()) feeder.adjustFlowerDownPos(-0.01);
+            if (gamepad2.aWasPressed()) feeder.adjustFlowerDownPos(+0.01);
 
             // Operator X Button Signal (Rumble & Green LED on Gamepad 2)
-            if (gamepad2.xWasPressed()) {
-                gamepad2.setLedColor(0.0, 1.0, 0.0, 2000);
-                gamepad2.rumble(0.7, 0.7, 500);
+            if (gamepad2.b) {
+                gamepad1.setLedColor(0.0, 1.0, 0.0, 2000);
+                gamepad1.rumble(0.7, 0.7, 500);
+            }
+            else {
+                gamepad1.stopRumble();
+                gamepad1.setLedColor(0.0,0.0,1.0,2000);
             }
 
             // Update Subsystems
             localization.update();
-            drivetrain.update(gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x);
+            drivetrain.update(
+                    gamepad1.left_stick_y,
+                    gamepad1.left_stick_x,
+                    gamepad1.right_stick_x,
+                    Math.toRadians(localization.yaw)
+            );
 
             // Feeder update (passes gamepad1 for current monitoring, rumble, and LED feedback)
             feeder.update(
@@ -96,6 +109,7 @@ public class MainTeleOp extends LinearOpMode {
             // Telemetry
             if (telemetryTimer.milliseconds() >= 250) {
                 telemetry.addData("Loop Time", "%.1f ms (%.0f Hz)", loopMs, 1000.0 / Math.max(0.1, loopMs));
+                telemetry.addData("Drive Mode", drivetrain.isFieldCentric() ? "FIELD-CENTRIC" : "ROBOT-CENTRIC");
                 telemetry.addData("Pose (X, Y, Yaw)", "%.1f, %.1f, %.1f°", localization.x, localization.y, localization.yaw);
                 telemetry.addData("Goal (X, Y) | Dist", "%.1f, %.1f | %.1f in",
                         turretShooter.goalX, turretShooter.goalY, turretShooter.distance);

@@ -90,7 +90,6 @@ public class GoalDownPartner extends LinearOpMode {
         return Paths.line(waiting, parkBuffer).heading(Interpolator.piecewise().until(0.8, Interpolator.constant(parkBufferSegment1Heading)).until(1, Interpolator.linear(parkBufferSegment2Start, parkBufferSegment2End)));
     }
 
-    // Alternate path directly from start pose to parkBuffer for emergency park
     public Path emergencyParkBuffer() {
         return Paths.line(start, parkBuffer).heading(Interpolator.piecewise().until(0.8, Interpolator.constant(parkBufferSegment1Heading)).until(1, Interpolator.linear(parkBufferSegment2Start, parkBufferSegment2End)));
     }
@@ -144,7 +143,6 @@ public class GoalDownPartner extends LinearOpMode {
         );
     }
 
-    // Bulletproof AprilTag check with null protection
     private boolean isGoalUp() {
         try {
             LLResult result = limelight.getLatestResult();
@@ -162,7 +160,6 @@ public class GoalDownPartner extends LinearOpMode {
         return false;
     }
 
-    // Autonomous routine with 25s timeout safeguard and direct emergency park path
     public Command autoRoutine() {
         return sequential(
                 instant(() -> {
@@ -170,7 +167,6 @@ public class GoalDownPartner extends LinearOpMode {
                     tagDetected = false;
                 }),
 
-                // Step 1: Wait until tag is seen OR 25 seconds elapsed (5 seconds left)
                 shooterOn(),
                 instant(() -> FlowerMechanism.setPosition(0.25)),
                 waitUntil(() -> {
@@ -181,7 +177,6 @@ public class GoalDownPartner extends LinearOpMode {
                     return autoTimer.seconds() >= 25.0;
                 }),
 
-                // --- BRANCH A: TAG DETECTED (Normal Run) ---
                 waitMs(500).until(() -> !tagDetected),
                 instant(() -> {
                     if (tagDetected) {
@@ -192,7 +187,6 @@ public class GoalDownPartner extends LinearOpMode {
                 waitMs(1500).until(() -> !tagDetected),
                 stopShooting().until(() -> !tagDetected),
 
-                // Step 2: Collect from flower
                 follow(follower, flowerBuffer()).until(() -> !tagDetected),
                 instant(() -> {
                     if (tagDetected) {
@@ -204,7 +198,6 @@ public class GoalDownPartner extends LinearOpMode {
                 followWithTimeout(flowerCollect()).until(() -> !tagDetected),
                 waitMs(1000).until(() -> !tagDetected),
 
-                // Step 3: Drive to shooting pose and shoot
                 shooterOn().until(() -> !tagDetected),
                 follow(follower, shoot2Buffer()).until(() -> !tagDetected),
                 follow(follower, shoot2()).until(() -> !tagDetected),
@@ -217,15 +210,12 @@ public class GoalDownPartner extends LinearOpMode {
                 }).until(() -> !tagDetected),
                 stopShooting().until(() -> !tagDetected),
 
-                // Step 4: Drive to waiting pose and wait until 5 seconds left (25 seconds elapsed)
                 follow(follower, waitingPath()).until(() -> !tagDetected),
                 waitUntil(() -> !tagDetected || autoTimer.seconds() >= 25.0),
 
-                // Step 5: Park
                 follow(follower, returnPose()).until(() -> !tagDetected),
                 follow(follower, park()).until(() -> !tagDetected),
 
-                // --- BRANCH B: TIMEOUT REACHED WITH NO TAG (5s left -> Emergency Park from Start) ---
                 instant(() -> {
                     if (!tagDetected) {
                         stopShooting();
@@ -233,7 +223,7 @@ public class GoalDownPartner extends LinearOpMode {
                     }
                 }),
                 follow(follower, emergencyParkBuffer()).until(() -> tagDetected),
-                follow(follower, park()).until(() -> tagDetected)
+                follow(follower, park()).until(() -> !tagDetected)
         );
     }
 
@@ -246,38 +236,35 @@ public class GoalDownPartner extends LinearOpMode {
         follower.setPose(start);
         follower.update();
 
+        // --- INSTANTLY CACHE RAW START POSE ON INIT ---
+        PoseStorage.currentPose = follower.pose();
+        PoseStorage.hasAutoPose = true;
+
         Shooter = hardwareMap.get(DcMotor.class, "Shooter");
         Intake = hardwareMap.get(DcMotor.class, "Intake");
         Transfer = hardwareMap.get(DcMotor.class, "Transfer");
         FlowerMechanism = hardwareMap.get(Servo.class, "Flower Mechanism");
         Servo turret = hardwareMap.get(Servo.class, "Turret");
 
-        // Initialize Limelight
         limelight = hardwareMap.get(Limelight3A.class, "Ethernet Device");
         limelight.pipelineSwitch(0);
         limelight.start();
 
-        // Shooter //
         Shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         ((DcMotorEx) Shooter).setVelocityPIDFCoefficients(100, 0, 0, 15);
         Shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         Shooter.setDirection(DcMotor.Direction.REVERSE);
         Shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-        // Shooter //
 
-        // Intake //
         Intake.setDirection(DcMotor.Direction.REVERSE);
         Intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         Intake.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         ((DcMotorEx) Intake).setVelocityPIDFCoefficients(30, 0, 0, 16);
         Intake.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        // Intake //
 
-        // Transfer //
         Transfer.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         ((DcMotorEx) Transfer).setVelocityPIDFCoefficients(30, 0, 0, 14);
         Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        // Transfer //
 
         turret.setPosition(0.52);
         FlowerMechanism.setPosition(flowerUp);
@@ -289,11 +276,19 @@ public class GoalDownPartner extends LinearOpMode {
             follower.update();
             Scheduler.execute();
 
+            // --- CONTINUOUSLY CACHE VALID POSE ---
+            Pose current = follower.pose();
+            if (current != null && (current.x() != 0 || current.y() != 0)) {
+                PoseStorage.currentPose = current;
+                PoseStorage.hasAutoPose = true;
+            }
+
             boolean targetVisible = isGoalUp();
 
-            telemetry.addData("x", follower.pose().x());
-            telemetry.addData("y", follower.pose().y());
-            telemetry.addData("heading", follower.pose().heading());
+            assert current != null;
+            telemetry.addData("x", current.x());
+            telemetry.addData("y", current.y());
+            telemetry.addData("heading", current.heading());
             telemetry.addData("Shooter Velocity", ((DcMotorEx) Shooter).getVelocity());
             telemetry.addData("Limelight Target Valid", targetVisible);
             telemetry.addData("Auto Timer", String.format("%.1fs", autoTimer.seconds()));
@@ -305,5 +300,14 @@ public class GoalDownPartner extends LinearOpMode {
 
             telemetry.update();
         }
+
+        // --- FINAL SAFEGUARD CACHE UPON TERMINATION ---
+        Pose finalPose = follower.pose();
+        if (finalPose != null && (finalPose.x() != 0 || finalPose.y() != 0)) {
+            PoseStorage.currentPose = finalPose;
+            PoseStorage.hasAutoPose = true;
+        }
+
+        follower.update();
     }
 }

@@ -5,18 +5,43 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 public class DriveTrain {
 
     public static final double STICK_DEADBAND = 0.05;
+    public static final double FIELD_FORWARD_OFFSET_DEG = -90.0;
 
     private final RobotHardware Hardware;
     private final double[] lastDrive = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+
+    private boolean fieldCentric = false;
 
     public DriveTrain(RobotHardware Hardware) {
         this.Hardware = Hardware;
     }
 
+    public void setFieldCentric(boolean enabled) {
+        fieldCentric = enabled;
+    }
+
+    public boolean isFieldCentric() {
+        return fieldCentric;
+    }
+
     public void update(double rawY, double rawX, double rawRX) {
+        update(rawY, rawX, rawRX, 0.0);
+    }
+
+    public void update(double rawY, double rawX, double rawRX, double headingRadians) {
         double y = deadband(rawY);
         double x = deadband(rawX);
         double rx = deadband(rawRX);
+
+        if (fieldCentric) {
+            double effectiveHeading = headingRadians - Math.toRadians(FIELD_FORWARD_OFFSET_DEG);
+            double cosA = Math.cos(effectiveHeading);
+            double sinA = Math.sin(effectiveHeading);
+            double rotatedX = x * cosA - y * sinA;
+            double rotatedY = x * sinA + y * cosA;
+            x = rotatedX;
+            y = rotatedY;
+        }
 
         double fl = (y - x) - rx;
         double bl = (y + x) - rx;
