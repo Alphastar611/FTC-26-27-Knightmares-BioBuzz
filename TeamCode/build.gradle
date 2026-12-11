@@ -22,16 +22,16 @@ android {
     buildTypes {
         debug {
             // Faster Java-only FTC debug builds and smaller/quicker APK installs
-            jniDebuggable false
-            crunchPngs false
+            jniDebuggable = false
+            crunchPngs = false
         }
     }
 
-    packagingOptions {
+    packaging {
         jniLibs {
             pickFirsts += ['**/*.so']
+            useLegacyPackaging = true
         }
-        jniLibs.useLegacyPackaging true
     }
 }
 

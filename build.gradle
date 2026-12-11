@@ -13,7 +13,9 @@ buildscript {
 
 plugins {
     // Note for FTC Teams: Do not modify this yourself.
+    //noinspection AndroidGradlePluginVersion
     id 'com.android.application' version '9.5.2' apply false
+    //noinspection AndroidGradlePluginVersion
     id 'com.android.library' version '9.5.2' apply false
 }
 
@@ -23,6 +25,12 @@ allprojects {
     repositories {
         mavenCentral()
         google()
+    }
+}
+
+subprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.compilerArgs.add("-Xlint:-options")
     }
 }
 

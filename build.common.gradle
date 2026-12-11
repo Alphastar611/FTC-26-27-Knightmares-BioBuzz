@@ -19,7 +19,8 @@ import java.util.regex.Pattern
 
 android {
 
-    compileSdk 34
+    //noinspection GradleDependency
+    compileSdk = 34
 
     signingConfigs {
         release {
@@ -46,11 +47,11 @@ android {
     }
 
     defaultConfig {
-        signingConfig signingConfigs.debug
+        signingConfig = signingConfigs.debug
         applicationId 'com.qualcomm.ftcrobotcontroller'
-        minSdkVersion 24
+        minSdk = 24
         //noinspection ExpiredTargetSdkVersion
-        targetSdkVersion 28
+        targetSdk = 28
 
         /**
          * We keep the versionCode and versionName of robot controller applications in sync with
@@ -60,11 +61,8 @@ android {
          *
          * We accomplish this with the help of a funky little Groovy script that maintains that
          * correspondence automatically.
-         *
-         * @see <a href="http://developer.android.com/tools/building/configuring-gradle.html">Configure Your Build</a>
-         * @see <a href="http://developer.android.com/tools/publishing/versioning.html">Versioning Your App</a>
          */
-        def manifestFile = project(':FtcRobotController').file('src/main/AndroidManifest.xml');
+        def manifestFile = project(':FtcRobotController').file('src/main/AndroidManifest.xml')
         def manifestText = manifestFile.getText()
         //
         def vCodePattern = Pattern.compile("versionCode=\"(\\d+(\\.\\d+)*)\"")
@@ -73,7 +71,7 @@ android {
         def vCode = Integer.parseInt(matcher.group(1))
         //
         def vNamePattern = Pattern.compile("versionName=\"(.*)\"")
-        matcher = vNamePattern.matcher(manifestText);
+        matcher = vNamePattern.matcher(manifestText)
         matcher.find()
         def vName = matcher.group(1)
         //
@@ -81,19 +79,20 @@ android {
         versionName vName
     }
 
-    // http://google.github.io/android-gradle-dsl/current/com.android.build.gradle.internal.dsl.BuildType.html
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            signingConfig = signingConfigs.release
 
             ndk {
+                //noinspection ChromeOsAbiSupport
                 abiFilters "armeabi-v7a", "arm64-v8a"
             }
         }
         debug {
-            debuggable true
-            jniDebuggable true
+            debuggable = true
+            jniDebuggable = true
             ndk {
+                //noinspection ChromeOsAbiSupport
                 abiFilters "armeabi-v7a", "arm64-v8a"
             }
         }
@@ -104,7 +103,7 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
-    ndkVersion '21.3.6528147'
+    ndkVersion = '21.3.6528147'
 }
 
 repositories {

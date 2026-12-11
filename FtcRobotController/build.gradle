@@ -8,7 +8,7 @@ apply plugin: 'com.android.library'
 android {
 
     defaultConfig {
-        minSdkVersion 24
+        minSdk = 24
     }
 
     buildTypes {
@@ -24,7 +24,8 @@ android {
     buildFeatures {
         buildConfig = true
     }
-    compileSdk 34
+    //noinspection GradleDependency
+    compileSdk = 34
 
 
     compileOptions {
@@ -33,10 +34,12 @@ android {
     }
     namespace = 'com.qualcomm.ftcrobotcontroller'
     lint {
-        targetSdk 28
+        //noinspection ExpiredTargetSdkVersion
+        targetSdk = 28
     }
     testOptions {
-        targetSdk 28
+        //noinspection ExpiredTargetSdkVersion
+        targetSdk = 28
     }
 }
 
