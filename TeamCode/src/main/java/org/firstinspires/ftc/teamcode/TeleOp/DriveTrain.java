@@ -6,6 +6,7 @@ public class DriveTrain {
 
     public static final double STICK_DEADBAND = 0.05;
     public static final double FIELD_FORWARD_OFFSET_DEG = -90.0;
+    private static final double FIELD_FORWARD_OFFSET_RAD = Math.toRadians(FIELD_FORWARD_OFFSET_DEG);
 
     private final RobotHardware Hardware;
     private final double[] lastDrive = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
@@ -29,18 +30,21 @@ public class DriveTrain {
     }
 
     public void update(double rawY, double rawX, double rawRX, double headingRadians) {
-        double y = deadband(rawY);
-        double x = deadband(rawX);
+        double rawDeadY = deadband(rawY);
+        double rawDeadX = deadband(rawX);
         double rx = deadband(rawRX);
 
+        double x;
+        double y;
         if (fieldCentric) {
-            double effectiveHeading = headingRadians - Math.toRadians(FIELD_FORWARD_OFFSET_DEG);
+            double effectiveHeading = headingRadians - FIELD_FORWARD_OFFSET_RAD;
             double cosA = Math.cos(effectiveHeading);
             double sinA = Math.sin(effectiveHeading);
-            double rotatedX = x * cosA - y * sinA;
-            double rotatedY = x * sinA + y * cosA;
-            x = rotatedX;
-            y = rotatedY;
+            x = rawDeadX * cosA - rawDeadY * sinA;
+            y = rawDeadX * sinA + rawDeadY * cosA;
+        } else {
+            x = rawDeadX;
+            y = rawDeadY;
         }
 
         double fl = (y - x) - rx;

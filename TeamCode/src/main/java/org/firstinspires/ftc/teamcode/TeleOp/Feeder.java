@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.TeleOp;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.Gamepad;
+import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 
@@ -12,8 +13,10 @@ public class Feeder {
 
     // Threshold in Amps - tune this by testing what current your motor pulls when holding an element
     public static final double CURRENT_JAM_THRESHOLD = 5.0;
+    public static final double CURRENT_CHECK_INTERVAL_MS = 50.0;
 
     private final RobotHardware Hardware;
+    private final ElapsedTime currentCheckTimer = new ElapsedTime();
     public boolean flowerOn = false;
 
     private double flowerDownPos = 0.35;
@@ -28,7 +31,6 @@ public class Feeder {
 
     public Feeder(RobotHardware hw) {
         this.Hardware = hw;
-        Hardware.Intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
     }
 
     public void toggleFlower() {
@@ -83,27 +85,24 @@ public class Feeder {
             lastIntakePower = intakePower;
         }
 
-        // --- CURRENT MONITORING & CONTROLLER FEEDBACK ---
-        double intakeCurrent = Hardware.Intake.getCurrent(CurrentUnit.AMPS);
+        // --- CURRENT MONITORING & CONTROLLER FEEDBACK (throttled to preserve bulk-read loop speed) ---
+        if (intakePower > 0.1) {
+            if (!hasTriggeredFeedback && currentCheckTimer.milliseconds() >= CURRENT_CHECK_INTERVAL_MS) {
+                currentCheckTimer.reset();
+                double intakeCurrent = Hardware.Intake.getCurrent(CurrentUnit.AMPS);
+                if (intakeCurrent > CURRENT_JAM_THRESHOLD) {
+                    // Turn PS5 controller light Red for 1.5 seconds (RGB values range from 0.0 to 1.0)
+                    driverGamepad.setLedColor(1.0, 0.0, 0.0, 1500);
 
-        // Check if intake is actively pulling in an element and current spikes past threshold
-        if (intakePower > 0.1 && intakeCurrent > CURRENT_JAM_THRESHOLD) {
-            if (!hasTriggeredFeedback) {
-                // Turn PS5 controller light Red for 1.5 seconds (RGB values range from 0.0 to 1.0)
-                driverGamepad.setLedColor(1.0, 0.0, 0.0, 1500);
+                    // Rumble both motors at 80% intensity for 400 milliseconds
+                    driverGamepad.rumble(0.8, 0.8, 400);
 
-                // Rumble both motors at 80% intensity for 400 milliseconds
-                driverGamepad.rumble(0.8, 0.8, 400);
-
-                hasTriggeredFeedback = true; // Lock so it doesn't repeat continuously while holding
+                    hasTriggeredFeedback = true; // Lock so it doesn't repeat continuously while holding
+                }
             }
-        } else {
+        } else if (intakePower <= 0.0) {
             // Reset the trigger flag once the intake stops or reverses
-            if (intakePower <= 0.0) {
-                hasTriggeredFeedback = false;
-                // Optional: reset LED back to default blue/white when idle
-                // driverGamepad.setLedColor(0.0, 0.0, 1.0, Gamepad.LED_DURATION_CONTINUOUS);
-            }
+            hasTriggeredFeedback = false;
         }
         // ------------------------------------------------
 

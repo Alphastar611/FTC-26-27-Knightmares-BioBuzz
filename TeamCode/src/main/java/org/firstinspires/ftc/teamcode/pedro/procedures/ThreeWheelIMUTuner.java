@@ -16,6 +16,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import java.util.List;
 
+@SuppressWarnings("all")
 public class ThreeWheelIMUTuner extends Procedure {
 
     private static String leftEncoderName = "lf";
@@ -211,6 +212,7 @@ public class ThreeWheelIMUTuner extends Procedure {
     }
 }
 
+@SuppressWarnings("all")
 class ThreeWheelIMUResolution extends TuningOpMode<List<Double>> {
 
     String pod;
@@ -249,6 +251,7 @@ class ThreeWheelIMUResolution extends TuningOpMode<List<Double>> {
     }
 }
 
+@SuppressWarnings("all")
 class ThreeWheelIMUOffsets extends TuningOpMode<List<Double>> {
 
     boolean left;
@@ -299,6 +302,7 @@ class ThreeWheelIMUOffsets extends TuningOpMode<List<Double>> {
     }
 }
 
+@SuppressWarnings("all")
 class ThreeWheelIMUTurn extends TuningOpMode<Double> {
 
     ThreeWheelIMUConfig config;

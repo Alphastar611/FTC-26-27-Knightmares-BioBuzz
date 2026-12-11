@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.TeleOp;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.Auto.PoseStorage;
 
@@ -23,18 +24,22 @@ public class MainTeleOp extends LinearOpMode {
 
         ElapsedTime telemetryTimer = new ElapsedTime();
         ElapsedTime loopTimer = new ElapsedTime();
-        double loopMs;
+        ElapsedTime signalTimer = new ElapsedTime();
+        @SuppressWarnings("ReassignedVariable")
+        boolean operatorSignaling = false;
 
         telemetry.setMsTransmissionInterval(100);
 
         // --- DEBUG INITIALIZATION LOOP ---
+        //noinspection WhileCanBeDoWhile
         while (!isStarted() && !isStopRequested()) {
+            localization.update();
             telemetry.addData("Handoff Status", PoseStorage.hasAutoPose ? "Auto Pose Loaded!" : "No Auto Run (Using Defaults)");
             if (PoseStorage.hasAutoPose && PoseStorage.currentPose != null) {
                 telemetry.addData("Cached Auto Pose", "(%.1f, %.1f) @ %.1f°",
                         PoseStorage.currentPose.x(),
                         PoseStorage.currentPose.y(),
-                        PoseStorage.currentPose.heading());
+                        Math.toDegrees(PoseStorage.currentPose.heading()));
             }
             telemetry.addData("Current Pinpoint Pose", "(%.1f, %.1f) @ %.1f°", localization.x, localization.y, localization.yaw);
             telemetry.update();
@@ -42,11 +47,13 @@ public class MainTeleOp extends LinearOpMode {
         }
         if (isStopRequested()) return;
 
+        gamepad1.setLedColor(0.0, 0.0, 1.0, Gamepad.LED_DURATION_CONTINUOUS);
         telemetryTimer.reset();
         loopTimer.reset();
 
+        //noinspection WhileCanBeDoWhile
         while (opModeIsActive()) {
-            loopMs = loopTimer.milliseconds();
+            double loopMs = loopTimer.milliseconds();
             loopTimer.reset();
 
             Hardware.beginLoop();
@@ -74,14 +81,18 @@ public class MainTeleOp extends LinearOpMode {
             if (gamepad2.yWasPressed()) feeder.adjustFlowerDownPos(-0.01);
             if (gamepad2.aWasPressed()) feeder.adjustFlowerDownPos(+0.01);
 
-            // Operator X Button Signal (Rumble & Green LED on Gamepad 2)
+            // Operator B Button Signal (Rumble & Green LED on Driver 1's Gamepad)
             if (gamepad2.b) {
-                gamepad1.setLedColor(0.0, 1.0, 0.0, 2000);
-                gamepad1.rumble(0.7, 0.7, 500);
-            }
-            else {
+                if (!operatorSignaling || signalTimer.milliseconds() >= 450) {
+                    gamepad1.setLedColor(0.0, 1.0, 0.0, 2000);
+                    gamepad1.rumble(0.7, 0.7, 500);
+                    signalTimer.reset();
+                    operatorSignaling = true;
+                }
+            } else if (operatorSignaling) {
                 gamepad1.stopRumble();
-                gamepad1.setLedColor(0.0,0.0,1.0,2000);
+                gamepad1.setLedColor(0.0, 0.0, 1.0, Gamepad.LED_DURATION_CONTINUOUS);
+                operatorSignaling = false;
             }
 
             // Update Subsystems
@@ -90,7 +101,7 @@ public class MainTeleOp extends LinearOpMode {
                     gamepad1.left_stick_y,
                     gamepad1.left_stick_x,
                     gamepad1.right_stick_x,
-                    Math.toRadians(localization.yaw)
+                    localization.yawRad
             );
 
             // Feeder update (passes gamepad1 for current monitoring, rumble, and LED feedback)

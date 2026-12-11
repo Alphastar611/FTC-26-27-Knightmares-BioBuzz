@@ -16,11 +16,12 @@ public class Localization {
 
     private final RobotHardware Hardware;
     private final ElapsedTime resetTimer = new ElapsedTime();
-    private boolean resetPending = false;
+    private boolean resetPending;
 
     public double x = DEFAULT_START_X;
     public double y = DEFAULT_START_Y;
     public double yaw = DEFAULT_START_HEADING;
+    public double yawRad = Math.toRadians(DEFAULT_START_HEADING);
     public double velX = 0, velY = 0, headingVel = 0;
     public boolean pinpointOK = false;
 
@@ -36,6 +37,7 @@ public class Localization {
                 this.x = px;
                 this.y = py;
                 this.yaw = heading;
+                this.yawRad = Math.toRadians(heading);
             }
         } catch (Exception ignored) {}
         resetPending = false;
@@ -74,6 +76,7 @@ public class Localization {
                     x = px;
                     y = py;
                     yaw = heading;
+                    yawRad = Math.toRadians(heading);
                     if (Double.isFinite(vx) && Double.isFinite(vy)) {
                         velX += VEL_SMOOTHING * (vx - velX);
                         velY += VEL_SMOOTHING * (vy - velY);

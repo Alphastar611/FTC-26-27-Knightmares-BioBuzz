@@ -12,6 +12,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 import java.util.List;
 
+@SuppressWarnings("all")
 public class OTOSTuner extends Procedure {
     public OTOSTuner() {
         super("OTOS Tuner", "A procedure for tuning the OTOS localizer.");
@@ -66,6 +67,7 @@ public class OTOSTuner extends Procedure {
 
 }
 
+@SuppressWarnings("all")
 class OTOSLinearScalar extends TuningOpMode<Double> {
     String name;
     double distance;
@@ -110,6 +112,7 @@ class OTOSLinearScalar extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class OTOSAngularScalar extends TuningOpMode<Double> {
     String name;
     int turns;
@@ -163,6 +166,7 @@ class OTOSAngularScalar extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class OTOSOffsets extends TuningOpMode<List<Double>> {
     String name;
     double linearScalar, angularScalar;

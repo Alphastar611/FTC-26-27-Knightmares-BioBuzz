@@ -4,11 +4,13 @@ import com.pedropathing.tuning.autotune.*;
 import com.pedropathing.tuning.autotune.Display.FourWheelBot.Wheel;
 import com.qualcomm.robotcore.hardware.DcMotor;
 
+@SuppressWarnings("unused")
 enum Direction {
     @DisplayName("Forward") FORWARD,
     @DisplayName("Reversed") REVERSE
 }
 
+@SuppressWarnings("all")
 public class MecanumTuner extends Procedure {
     public MecanumTuner() {
         super("Mecanum Tuner", "A procedure to find the directions of mecanum wheels.");
@@ -74,6 +76,7 @@ public class MecanumTuner extends Procedure {
     }
 }
 
+@SuppressWarnings("all")
 class SpinMotor extends TuningOpMode<Void> {
     private final String name;
 

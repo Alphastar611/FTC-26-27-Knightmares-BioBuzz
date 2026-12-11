@@ -19,6 +19,7 @@ import java.util.function.Function;
 import static com.pedropathing.utils.Utils.linearFit;
 import static com.pedropathing.utils.Utils.quadraticFit;
 
+@SuppressWarnings("all")
 public class ForesightTuner extends Procedure {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -164,6 +165,7 @@ public class ForesightTuner extends Procedure {
     }
 }
 
+@SuppressWarnings("all")
 class ForwardVelocity extends TuningOpMode<Double> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -222,6 +224,7 @@ class ForwardVelocity extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class StrafeVelocity extends TuningOpMode<Double> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -280,6 +283,7 @@ class StrafeVelocity extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class ForwardDeceleration extends TuningOpMode<Double> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -374,6 +378,7 @@ class ForwardDeceleration extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class StrafeDeceleration extends TuningOpMode<Double> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -468,6 +473,7 @@ class StrafeDeceleration extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class HeadingBraking extends TuningOpMode<List<Double>> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -613,6 +619,7 @@ class HeadingBraking extends TuningOpMode<List<Double>> {
     }
 }
 
+@SuppressWarnings("all")
 class HeadingTuner extends TuningOpMode<Double> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -732,6 +739,7 @@ class HeadingTuner extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class ForwardBraking extends TuningOpMode<List<Double>> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -910,6 +918,7 @@ class ForwardBraking extends TuningOpMode<List<Double>> {
     }
 }
 
+@SuppressWarnings("all")
 class StrafeBraking extends TuningOpMode<List<Double>> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -1088,6 +1097,7 @@ class StrafeBraking extends TuningOpMode<List<Double>> {
     }
 }
 
+@SuppressWarnings("all")
 class ForwardTranslational extends TuningOpMode<List<Double>> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -1214,6 +1224,7 @@ class ForwardTranslational extends TuningOpMode<List<Double>> {
     }
 }
 
+@SuppressWarnings("all")
 class StrafeTranslational extends TuningOpMode<List<Double>> {
     Function<HardwareMap, Localizer> localizerFunction;
     Function<HardwareMap, Drivetrain> drivetrainFunction;

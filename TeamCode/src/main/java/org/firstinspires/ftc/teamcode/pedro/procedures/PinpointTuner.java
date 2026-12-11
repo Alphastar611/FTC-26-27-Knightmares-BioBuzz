@@ -11,6 +11,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 import java.util.*;
 
+@SuppressWarnings("all")
 public class PinpointTuner extends Procedure {
     enum PodType {
         SWING_ARM,
@@ -69,6 +70,7 @@ public class PinpointTuner extends Procedure {
     }
 }
 
+@SuppressWarnings("all")
 class PinpointCustomPodScalar extends TuningOpMode<Double> {
 
     String name;
@@ -106,6 +108,7 @@ class PinpointCustomPodScalar extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class PinpointForwardDirection extends TuningOpMode<Boolean> {
     String name;
     PinpointTuner.PodType podType;
@@ -157,6 +160,7 @@ class PinpointForwardDirection extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class PinpointStrafeDirection extends TuningOpMode<Boolean> {
     String name;
     PinpointTuner.PodType podType;
@@ -207,6 +211,7 @@ class PinpointStrafeDirection extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class PinpointOffsets extends TuningOpMode<List<Double>> {
     String name;
     PinpointTuner.PodType podType;

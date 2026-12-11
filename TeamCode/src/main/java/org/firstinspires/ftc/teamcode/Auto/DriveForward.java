@@ -18,8 +18,7 @@ public class DriveForward extends LinearOpMode {
         BR = hardwareMap.get(DcMotor.class, "BR");
 
 
-        // Reverse the left side so positive power drives forward
-        // (flip to the right side if your robot drives backward)
+        // Reverse the right side so positive power drives in the intended direction
         FR.setDirection(DcMotor.Direction.REVERSE);
         BR.setDirection(DcMotor.Direction.REVERSE);
         FL.setDirection(DcMotor.Direction.FORWARD);
@@ -31,10 +30,11 @@ public class DriveForward extends LinearOpMode {
         BR.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         waitForStart();
+        if (isStopRequested()) return;
 
         // Drive forward
         setPower(0.25);
-        sleep(250); // 1 second - adjust for distance
+        sleep(250); // 0.25 seconds - adjust for distance
 
         // Stop
         setPower(0);

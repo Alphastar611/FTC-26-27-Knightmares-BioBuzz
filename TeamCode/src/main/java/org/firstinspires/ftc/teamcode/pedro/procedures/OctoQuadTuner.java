@@ -13,6 +13,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 import java.util.List;
 
+@SuppressWarnings("all")
 public class OctoQuadTuner extends Procedure {
     enum PodType {
         SWING_ARM,
@@ -88,6 +89,7 @@ public class OctoQuadTuner extends Procedure {
     }
 }
 
+@SuppressWarnings("all")
 class OctoQuadHeadingScalar extends TuningOpMode<Double> {
     String name;
     int turns;
@@ -137,6 +139,7 @@ class OctoQuadHeadingScalar extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class OctoQuadCustomPodScalar extends TuningOpMode<Double> {
     String name;
     double distance;
@@ -185,6 +188,7 @@ class OctoQuadCustomPodScalar extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class OctoQuadForwardDirection extends TuningOpMode<Boolean> {
     String name;
     OctoQuadTuner.PodType podType;
@@ -234,6 +238,7 @@ class OctoQuadForwardDirection extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class OctoQuadStrafeDirection extends TuningOpMode<Boolean> {
     String name;
     OctoQuadTuner.PodType podType;
@@ -284,6 +289,7 @@ class OctoQuadStrafeDirection extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class OctoQuadOffsets extends TuningOpMode<List<Double>> {
     String name;
     OctoQuadTuner.PodType podType;

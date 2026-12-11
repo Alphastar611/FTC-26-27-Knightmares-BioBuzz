@@ -4,7 +4,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
 public class TurretShooter {
 
-    // Cubic Shooter Curve (-0.00595183x^3 + 1.01756x^2 - 50.807x + 2230.21)
+    // Cubic Shooter Curve (-0.00595183x^3 + 1.01756x^2 - 50.807x + 2220.21)
     public static final double SHOOTER_A = -0.00595183;
     public static final double SHOOTER_B = 1.01756;
     public static final double SHOOTER_C = -50.807;
@@ -12,6 +12,8 @@ public class TurretShooter {
     public static final double POS_SIDE_VEL_TRIM = -40;
     public static final double MAX_SHOOTER_VEL = 1700.0;
     public static final double SHOT_TIME = 0.65;
+    // Gain converting radial target velocity (in/sec) to flywheel compensation (ticks/sec per in/sec)
+    public static final double RADIAL_VEL_KF = 1.0;
     public static final double MAX_VEL_CORRECTION = 300.0;
 
     // Slew-rate limit for shooter velocity smoothing (ticks/sec^2)
@@ -71,17 +73,18 @@ public class TurretShooter {
 
     /** Updates aiming math, shoot-on-the-move prediction, and hardware; returns true on travel limit. */
     public boolean update(Localization loc) {
-        boolean triggerRumble = false;
-
         // Calculate loop delta time for accurate slew-rate limiting
         long nowNs = System.nanoTime();
         double dt = (lastLoopTimeNs == 0) ? 0.02 : clamp((nowNs - lastLoopTimeNs) / 1e9, 0.001, 0.1);
         lastLoopTimeNs = nowNs;
 
+        boolean triggerRumble;
         if (!loc.pinpointOK) {
             targetTicks = 0.5;
             velCorrection = 0;
             turretInRange = true;
+            wasOutOfRange = false;
+            triggerRumble = false;
         } else {
             // 1. Dynamic Goal X & Y
             double baseGoalX = (loc.x > 3.0) ? BASE_GOAL_X_POS
@@ -98,9 +101,8 @@ public class TurretShooter {
             goalX = (baseGoalX < 0) ? (baseGoalX + depthShift) : (baseGoalX - depthShift);
 
             // 2. Turret Position & Distances
-            double yawRad = Math.toRadians(loc.yaw);
-            double turretX = loc.x + TURRET_OFFSET_FORWARD * Math.cos(yawRad);
-            double turretY = loc.y + TURRET_OFFSET_FORWARD * Math.sin(yawRad);
+            double turretX = loc.x + TURRET_OFFSET_FORWARD * Math.cos(loc.yawRad);
+            double turretY = loc.y + TURRET_OFFSET_FORWARD * Math.sin(loc.yawRad);
 
             double dx = goalX - turretX;
             double dy = goalY - turretY;
@@ -111,29 +113,31 @@ public class TurretShooter {
             double vDeltaY = dy - loc.velY * SHOT_TIME;
             double virtualDist = Math.sqrt(vDeltaX * vDeltaX + vDeltaY * vDeltaY);
 
-            // 3. Shooter Velocity & Correction
+            // 3. Shooter Velocity & Radial-Velocity Correction (monotonic across all field distances)
             double sideVelTrim = (loc.x > 0) ? POS_SIDE_VEL_TRIM : 0;
-            double baseCurveVel = ((SHOOTER_A * distance + SHOOTER_B) * distance + SHOOTER_C) * distance + SHOOTER_D;
+            double baseCurveVel = shooterCurve(distance);
             targetVel = baseCurveVel + sideVelTrim;
-            velCorrection = clamp((virtualDist - distance) / SHOT_TIME, -MAX_VEL_CORRECTION, MAX_VEL_CORRECTION);
+            double radialVelInPerSec = (virtualDist - distance) / SHOT_TIME;
+            velCorrection = clamp(RADIAL_VEL_KF * radialVelInPerSec, -MAX_VEL_CORRECTION, MAX_VEL_CORRECTION);
 
-            // 4. Turret Angle with Lead Compensation
+            // 4. Turret Angle with Lead Compensation (apply trims before range check)
             double targetAngle = AngleUnit.DEGREES.normalize(Math.toDegrees(Math.atan2(vDeltaY, vDeltaX)) + 180);
             double leadAngle = clamp(TURRET_KF * loc.headingVel, -15, 15);
             double rawTurret = (((targetAngle - leadAngle) - loc.yaw) % 360 + 360) % 360;
+            double sideHeadTrim = (loc.x > 0) ? POS_SIDE_HEADING_TRIM : 0;
+            double adjustedTurret = ((rawTurret + headingOffset + sideHeadTrim) % 360 + 360) % 360;
 
-            boolean inRange = rawTurret <= SERVO_MAX_RANGE;
+            boolean inRange = adjustedTurret <= SERVO_MAX_RANGE;
             turretInRange = inRange;
 
-            double sideHeadTrim = (loc.x > 0) ? POS_SIDE_HEADING_TRIM : 0;
             double normalized = inRange
-                    ? (rawTurret + headingOffset + sideHeadTrim)
-                    : (rawTurret >= (SERVO_MAX_RANGE + 360) / 2.0 ? 0 : SERVO_MAX_RANGE);
+                    ? adjustedTurret
+                    : (adjustedTurret >= (SERVO_MAX_RANGE + 360) / 2.0 ? 0 : SERVO_MAX_RANGE);
 
             targetTicks = clamp(normalized / SERVO_MAX_RANGE, 0.0, 1.0);
 
             boolean outOfRange = turretOn && !inRange;
-            if (outOfRange && !wasOutOfRange) triggerRumble = true;
+            triggerRumble = outOfRange && !wasOutOfRange;
             wasOutOfRange = outOfRange;
         }
 
@@ -164,6 +168,10 @@ public class TurretShooter {
         }
 
         return triggerRumble;
+    }
+
+    private double shooterCurve(double dist) {
+        return ((SHOOTER_A * dist + SHOOTER_B) * dist + SHOOTER_C) * dist + SHOOTER_D;
     }
 
     private double clamp(double val, double min, double max) {

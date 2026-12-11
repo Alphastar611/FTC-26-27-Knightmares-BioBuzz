@@ -1,10 +1,10 @@
 package org.firstinspires.ftc.teamcode.Auto;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
+import static com.pedropathing.ivy.commands.Commands.conditional;
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.commands.Commands.waitUntil;
-import static com.pedropathing.ivy.groups.Groups.parallel;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
@@ -15,13 +15,8 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
-import com.qualcomm.hardware.limelightvision.LLResult;
-import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
-import com.qualcomm.robotcore.hardware.DcMotor;
-import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
@@ -29,23 +24,10 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 @Autonomous(name = "ThreeTipUpCoop", group = "Autonomous")
 public class ThreeTipUpCoop extends LinearOpMode {
 
-    private final ElapsedTime pathTimer = new ElapsedTime();
-    private final ElapsedTime actionTimer = new ElapsedTime();
-    private final ElapsedTime shooterSpinTimer = new ElapsedTime();
     private final ElapsedTime scanTimer = new ElapsedTime();
 
-    int shooterVelocity = 1520;
-    int intakeVelocity = 1000;
-    final int transferVelocity = 2000;
-    final double flowerUp = 0.025;
-    final double flowerDown = 0.35;
-
     private Follower follower;
-    private DcMotor Shooter;
-    private DcMotor Intake;
-    private DcMotor Transfer;
-    private Servo FlowerMechanism;
-    private Limelight3A limelight;
+    private AutoMechanisms mech;
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
     private boolean shouldExtraShoot = false;
@@ -116,139 +98,73 @@ public class ThreeTipUpCoop extends LinearOpMode {
         return Paths.curve(boom, parkControl1, park).tangent();
     }
 
-    // ===== Helper Commands =====
-    private Command followWithTimeout(Path path, double timeoutSec) {
-        return sequential(
-                instant(pathTimer::reset),
-                follow(follower, path).until(() -> pathTimer.seconds() > timeoutSec)
-        );
-    }
-
-    private Command stopShooting() {
-        return parallel(
-                instant(() -> Intake.setPower(0)),
-                instant(() -> Transfer.setPower(0)),
-                instant(() -> Shooter.setPower(0))
-        );
-    }
-
-    private Command startShooting() {
-        return parallel(
-                instant(() -> ((DcMotorEx) Intake).setVelocity(intakeVelocity)),
-                instant(this::transferFeed)
-        );
-    }
-
-    private Command shooterOn() {
-        return instant(() -> ((DcMotorEx) Shooter).setVelocity(shooterVelocity));
-    }
-
-    private void transferHoldBack() {
-        Transfer.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-        Transfer.setPower(-0.2);
-    }
-
-    private void transferFeed() {
-        if (Transfer.getMode() != DcMotor.RunMode.RUN_USING_ENCODER) {
-            Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        }
-        ((DcMotorEx) Transfer).setVelocity(transferVelocity);
-    }
-
-    private Command intakeOn() {
-        return instant(() -> {
-            ((DcMotorEx) Intake).setVelocity(intakeVelocity);
-            transferHoldBack();
-        });
-    }
-
-    private Command flowerDown() {
-        return instant(() -> FlowerMechanism.setPosition(flowerDown));
-    }
-
-    private Command flowerUp() {
-        return instant(() -> FlowerMechanism.setPosition(flowerUp));
-    }
-
-    private boolean isGoalUp() {
-        LLResult result = limelight.getLatestResult();
-        if (result == null || !result.isValid()) {
-            return false;
-        }
-        return result.getFiducialResults() != null && !result.getFiducialResults().isEmpty();
-    }
-
-    private Command executeShotSequence() {
-        return sequential(
-                instant(shooterSpinTimer::reset),
-                waitUntil(() -> (((DcMotorEx) Shooter).getVelocity() > (shooterVelocity - 100)) || shooterSpinTimer.seconds() > 0.8),
-                waitMs(200),
-                startShooting(),
-                waitMs(1500),
-                stopShooting()
-        );
-    }
-
     // ===== Main Autonomous Routine =====
     public Command autoRoutine() {
         return sequential(
                 // 1. Preload - shoot once we reach the end of fire path
-                shooterOn(),
+                mech.shooterOn(),
                 follow(follower, fire()),
-                executeShotSequence(),
+                mech.executeShotSequence(),
 
-                // 2. Garden section - intake the whole time (garden → garden_2)
-                instant(() -> intakeVelocity = 2400),
-                intakeOn(),
+                // 2. Garden section - intake the whole time (garden -> garden_2)
+                instant(() -> mech.intakeVelocity = 2400),
+                mech.intakeOn(),
 
                 follow(follower, garden()),
-                followWithTimeout(collecting(), 1.0),
-                followWithTimeout(gardenBuffer(), 1.0),
-                followWithTimeout(garden_2(), 1.0),
+                mech.followWithTimeout(follower, collecting(), 1.0),
+                mech.followWithTimeout(follower, gardenBuffer(), 1.0),
+                mech.followWithTimeout(follower, garden_2(), 1.0),
                 waitMs(200),
 
                 // 3. Go to shoot position
-                instant(() -> shooterVelocity = 1520),
-                shooterOn(),
-                instant(() -> FlowerMechanism.setPosition(0.2)),
+                instant(() -> mech.shooterVelocity = 1520),
+                mech.shooterOn(),
+                mech.flowerTo(0.2),
                 follow(follower, shoot()),
 
-                // Wait until the last ~1000ms to shoot
-                waitMs(1000),               // <-- shoots in the last second after arriving
-                executeShotSequence(),
+                // Wait ~1000ms after arriving before shooting
+                waitMs(1000),
+                mech.executeShotSequence(),
 
-                // Limelight extra shot check (optional - keep if you still want it)
-                instant(scanTimer::reset),
-                waitUntil(() -> isGoalUp() || scanTimer.seconds() >= 1.0),
+                // Limelight extra shot check (latches detection inside waitUntil to avoid 1-frame flicker misses)
                 instant(() -> {
-                    shouldExtraShoot = isGoalUp();
-                    if (shouldExtraShoot) {
-                        actionTimer.reset();
-                        startShooting();
-                    }
+                    scanTimer.reset();
+                    shouldExtraShoot = false;
                 }),
-                waitUntil(() -> !shouldExtraShoot || actionTimer.seconds() >= 1.2),
-                instant(() -> {
-                    if (shouldExtraShoot) {
-                        stopShooting();
+                waitUntil(() -> {
+                    if (mech.isGoalUp()) {
+                        shouldExtraShoot = true;
+                        return true;
                     }
+                    return scanTimer.seconds() >= 1.0;
                 }),
+                conditional(
+                        () -> shouldExtraShoot,
+                        sequential(
+                                mech.shooterOn(),
+                                mech.waitForShooterReady(0.8),
+                                mech.startShooting(),
+                                waitMs(1200),
+                                mech.stopShooting()
+                        ),
+                        Command.NOOP
+                ),
 
-                // 4. Flower path - flower is already down
-                flowerDown(),                       // make sure it is down before starting
+                // 4. Flower path
+                mech.flowerDown(),
                 follow(follower, flower()),
                 waitMs(200),
-                intakeOn(),
+                mech.intakeOn(),
 
                 // 5. Collect from flower
-                followWithTimeout(collect(), 0.6),
+                mech.followWithTimeout(follower, collect(), 0.6),
                 waitMs(1200),
-                shooterOn(),
+                mech.shooterOn(),
 
                 // 6. Retract flower while driving to boom
-                flowerUp(),                         // <-- retracts on the way to boom
+                mech.flowerUp(),
                 follow(follower, boom()),
-                executeShotSequence(),
+                mech.executeShotSequence(),
 
                 // 7. Park
                 follow(follower, park())
@@ -262,81 +178,63 @@ public class ThreeTipUpCoop extends LinearOpMode {
         follower.setPose(start);
         follower.update();
 
-        PoseStorage.currentPose = follower.pose();
-        PoseStorage.hasAutoPose = true;
+        AutoMechanisms.cachePose(follower.pose());
 
-        Shooter = hardwareMap.get(DcMotor.class, "Shooter");
-        Intake = hardwareMap.get(DcMotor.class, "Intake");
-        Transfer = hardwareMap.get(DcMotor.class, "Transfer");
-        FlowerMechanism = hardwareMap.get(Servo.class, "Flower Mechanism");
-        Servo turret = hardwareMap.get(Servo.class, "Turret");
+        mech = new AutoMechanisms(
+                hardwareMap,
+                50, 15,
+                1520, 1000, 2000,
+                0.025, 0.35, 0.0,
+                0.52,
+                true
+        );
 
-        limelight = hardwareMap.get(Limelight3A.class, "Ethernet Device");
-        limelight.pipelineSwitch(0);
-        limelight.start();
+        telemetry.setMsTransmissionInterval(100);
+        ElapsedTime telemetryTimer = new ElapsedTime();
 
-        // Shooter
-        Shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        ((DcMotorEx) Shooter).setVelocityPIDFCoefficients(50, 0, 0, 15);
-        Shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        Shooter.setDirection(DcMotor.Direction.REVERSE);
-        Shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        try {
+            waitForStart();
+            if (isStopRequested()) return;
 
-        // Intake
-        Intake.setDirection(DcMotor.Direction.REVERSE);
-        Intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-        Intake.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        ((DcMotorEx) Intake).setVelocityPIDFCoefficients(30, 0, 0, 16);
-        Intake.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            schedule(autoRoutine());
+            telemetryTimer.reset();
 
-        // Transfer
-        Transfer.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        ((DcMotorEx) Transfer).setVelocityPIDFCoefficients(30, 0, 0, 14);
-        Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            //noinspection WhileCanBeDoWhile
+            while (opModeIsActive()) {
+                mech.clearBulkCache();
+                follower.update();
+                Scheduler.execute();
 
-        turret.setPosition(0.52);
-        FlowerMechanism.setPosition(0);
+                Pose current = follower.pose();
+                if (!isStopRequested()) {
+                    AutoMechanisms.cachePose(current);
+                }
 
-        waitForStart();
-        schedule(autoRoutine());
+                if (telemetryTimer.milliseconds() >= 150) {
+                    int tagCount = mech.getValidTagCount();
 
-        while (opModeIsActive()) {
-            follower.update();
-            Scheduler.execute();
+                    if (current != null) {
+                        telemetry.addData("x", current.x());
+                        telemetry.addData("y", current.y());
+                        telemetry.addData("heading (deg)", Math.toDegrees(current.heading()));
+                    }
+                    telemetry.addData("Shooter Velocity", mech.getShooterVelocity());
+                    telemetry.addData("Limelight Valid", tagCount > 0);
+                    telemetry.addData("AprilTags Seen", tagCount);
+                    telemetry.addData("shouldExtraShoot", shouldExtraShoot);
 
-            Pose current = follower.pose();
-            if (!isStopRequested() && (current.x() != 0 || current.y() != 0)) {
-                PoseStorage.currentPose = current;
-                PoseStorage.hasAutoPose = true;
+                    if (follower.currentPath() != null) {
+                        telemetry.addData("Distance remaining", follower.distanceToEndpoint());
+                        telemetry.addData("Path index", follower.pathIndex());
+                    }
+
+                    telemetry.update();
+                    telemetryTimer.reset();
+                }
             }
-
-            LLResult result = limelight.getLatestResult();
-            boolean targetVisible = result != null && result.isValid();
-            int tagCount = 0;
-            if (result != null && result.getFiducialResults() != null) {
-                tagCount = result.getFiducialResults().size();
-            }
-
-            telemetry.addData("x", current.x());
-            telemetry.addData("y", current.y());
-            telemetry.addData("heading", current.heading());
-            telemetry.addData("Shooter Velocity", ((DcMotorEx) Shooter).getVelocity());
-            telemetry.addData("Limelight Valid", targetVisible);
-            telemetry.addData("AprilTags Seen", tagCount);
-            telemetry.addData("shouldExtraShoot", shouldExtraShoot);
-
-            if (follower.currentPath() != null) {
-                telemetry.addData("Distance remaining", follower.distanceToEndpoint());
-                telemetry.addData("Path index", follower.pathIndex());
-            }
-
-            telemetry.update();
-        }
-
-        Pose finalPose = follower.pose();
-        if (finalPose.x() != 0 || finalPose.y() != 0) {
-            PoseStorage.currentPose = finalPose;
-            PoseStorage.hasAutoPose = true;
+        } finally {
+            AutoMechanisms.cachePose(follower.pose());
+            mech.stopLimelight();
         }
     }
 }

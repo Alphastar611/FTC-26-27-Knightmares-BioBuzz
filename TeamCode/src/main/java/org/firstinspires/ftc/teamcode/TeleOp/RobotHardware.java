@@ -14,6 +14,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Auto.PoseStorage;
+import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 public class RobotHardware {
 
@@ -49,20 +50,22 @@ public class RobotHardware {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
 
-        Pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+        Pinpoint.setEncoderResolution(Constants.localizerConfig.podType.get());
         Pinpoint.setEncoderDirections(
-                GoBildaPinpointDriver.EncoderDirection.FORWARD,
-                GoBildaPinpointDriver.EncoderDirection.REVERSED);
-        Pinpoint.setOffsets(0, -2.5, DistanceUnit.INCH);
+                Constants.localizerConfig.xPodDirection.get(),
+                Constants.localizerConfig.yPodDirection.get());
+        Pinpoint.setOffsets(
+                Constants.localizerConfig.xPodOffset.get(),
+                Constants.localizerConfig.yPodOffset.get(),
+                Constants.localizerConfig.offsetUnits.get()
+        );
 
         // Wait up to 500ms for Pinpoint to reach READY state before applying pose
         ElapsedTime pinpointTimer = new ElapsedTime();
-        while (pinpointTimer.milliseconds() < 500) {
+        do {
             Pinpoint.update();
-            if (Pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY) {
-                break;
-            }
-        }
+        } while (Pinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY
+                && pinpointTimer.milliseconds() < 500);
 
         // --- POSE HANDOFF & COORDINATE CONVERSION ---
         if (useAutoPose && PoseStorage.hasAutoPose && PoseStorage.currentPose != null) {
@@ -73,7 +76,7 @@ public class RobotHardware {
             // Convert Auto frame [0, 144] to Tele-Op frame [-72, 72]
             double teleX = autoY - 72.0;
             double teleY = (72.0 - autoX) + 4;
-            double teleHeading = autoHeadingDeg - 90.0;
+            double teleHeading = AngleUnit.normalizeDegrees(autoHeadingDeg - 90.0);
 
             Pinpoint.setPosition(new Pose2D(
                     DistanceUnit.INCH,
@@ -83,10 +86,22 @@ public class RobotHardware {
                     teleHeading
             ));
             Pinpoint.update();
+        } else if (useAutoPose) {
+            // Standalone TeleOp start: explicitly apply default starting pose
+            Pinpoint.setPosition(new Pose2D(
+                    DistanceUnit.INCH,
+                    Localization.DEFAULT_START_X,
+                    Localization.DEFAULT_START_Y,
+                    AngleUnit.DEGREES,
+                    Localization.DEFAULT_START_HEADING
+            ));
+            Pinpoint.update();
         }
 
         setupVelocityMotor(Shooter, DcMotor.Direction.REVERSE, 50, 14);
-        setupVelocityMotor(Intake, DcMotor.Direction.REVERSE, 30, 16);
+        Intake.setDirection(DcMotor.Direction.REVERSE);
+        Intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        Intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         setupVelocityMotor(Transfer, DcMotor.Direction.FORWARD, 30, 14);
 
         FR.setDirection(DcMotor.Direction.REVERSE);
@@ -106,6 +121,7 @@ public class RobotHardware {
         refreshTimer.reset();
     }
 
+    @SuppressWarnings("SameParameterValue")
     private void setupVelocityMotor(DcMotorEx motor, DcMotor.Direction dir, double p, double f) {
         motor.setDirection(dir);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);

@@ -1,10 +1,10 @@
 package org.firstinspires.ftc.teamcode.Auto;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
+import static com.pedropathing.ivy.commands.Commands.conditional;
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.commands.Commands.waitUntil;
-import static com.pedropathing.ivy.groups.Groups.parallel;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
@@ -17,40 +17,20 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
-import com.pedropathing.paths.interpolator.Interpolator;
-import com.qualcomm.hardware.limelightvision.LLResult;
-import com.qualcomm.hardware.limelightvision.LLResultTypes;
-import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
-import com.qualcomm.robotcore.hardware.DcMotor;
-import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
-
-import java.util.List;
 
 @Autonomous(name = "GoalDownPartner", group = "Goal Down")
 public class GoalDownPartner extends LinearOpMode {
 
     private final ElapsedTime autoTimer = new ElapsedTime();
-    private final ElapsedTime pathTimer = new ElapsedTime();
     private boolean tagDetected = false;
 
-    final int shooterVelocity = 1460;
-    final int intakeVelocity = 2400;
-    final int transferVelocity = 2800;
-    final double flowerUp = 0.025;
-    final double flowerDown = 0.35;
-
     private Follower follower;
-    private DcMotor Shooter;
-    private DcMotor Intake;
-    private DcMotor Transfer;
-    private Servo FlowerMechanism;
-    private Limelight3A limelight;
+    private AutoMechanisms mech;
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
     private final Pose start = poseFactory.of(58.3255, 134.2946, 270);
@@ -61,9 +41,7 @@ public class GoalDownPartner extends LinearOpMode {
     private final Pose shoot2 = poseFactory.of(60, 130, 270);
     private final Pose waiting = poseFactory.of(62.1321, 58.8907, 270);
     private final Pose parkBuffer = poseFactory.of(58.9942, 114.9753, -180);
-    private final Pose parkBufferSegment1Heading = poseFactory.of(58.9942, 114.9753, 270);
-    private final Pose parkBufferSegment2Start = poseFactory.of(58.9942, 114.9753, 270);
-    private final Pose parkBufferSegment2End = poseFactory.of(58.9942, 114.9753, 270);
+    private final Pose parkBufferHeading = poseFactory.of(58.9942, 114.9753, 270);
     private final Pose park = poseFactory.of(10.2807, 118.5632, 270);
 
     public Path flowerBuffer() {
@@ -87,227 +65,135 @@ public class GoalDownPartner extends LinearOpMode {
     }
 
     public Path returnPose() {
-        return Paths.line(waiting, parkBuffer).heading(Interpolator.piecewise().until(0.8, Interpolator.constant(parkBufferSegment1Heading)).until(1, Interpolator.linear(parkBufferSegment2Start, parkBufferSegment2End)));
+        return Paths.line(waiting, parkBuffer).constant(parkBufferHeading);
     }
 
     public Path emergencyParkBuffer() {
-        return Paths.line(start, parkBuffer).heading(Interpolator.piecewise().until(0.8, Interpolator.constant(parkBufferSegment1Heading)).until(1, Interpolator.linear(parkBufferSegment2Start, parkBufferSegment2End)));
+        return Paths.line(start, parkBuffer).constant(parkBufferHeading);
     }
 
     public Path park() {
         return Paths.line(parkBuffer, park).constant(park);
     }
 
-    private Command stopShooting() {
-        return parallel(
-                instant(() -> Intake.setPower(0)),
-                instant(() -> Transfer.setPower(0)),
-                instant(() -> Shooter.setPower(0))
-        );
-    }
-
-    private Command startShooting() {
-        return parallel(
-                instant(() -> ((DcMotorEx) Intake).setVelocity(intakeVelocity)),
-                instant(this::transferFeed)
-        );
-    }
-
-    private Command shooterOn() {
-        return instant(() -> ((DcMotorEx) Shooter).setVelocity(shooterVelocity));
-    }
-
-    private void transferHoldBack() {
-        Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        Transfer.setPower(-0.2);
-    }
-
-    private void transferFeed() {
-        if (Transfer.getMode() != DcMotor.RunMode.RUN_USING_ENCODER) {
-            Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        }
-        ((DcMotorEx) Transfer).setVelocity(transferVelocity);
-    }
-
-    private Command intakeOn() {
-        return instant(() -> {
-            ((DcMotorEx) Intake).setVelocity(intakeVelocity);
-            transferHoldBack();
-        });
-    }
-
-    private Command followWithTimeout(Path path) {
-        return sequential(
-                instant(pathTimer::reset),
-                follow(follower, path).until(() -> pathTimer.seconds() > 0.5)
-        );
-    }
-
-    private boolean isGoalUp() {
-        try {
-            LLResult result = limelight.getLatestResult();
-            if (result != null && result.isValid()) {
-                List<LLResultTypes.FiducialResult> fiducials = result.getFiducialResults();
-                if (fiducials != null && !fiducials.isEmpty()) {
-                    for (LLResultTypes.FiducialResult fiducial : fiducials) {
-                        if (fiducial != null && fiducial.getFiducialId() != -1) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-        return false;
-    }
-
     public Command autoRoutine() {
+        Command normalBranch = sequential(
+                waitMs(500),
+                mech.flowerUp(),
+                mech.startShooting(),
+                waitMs(1500),
+                mech.stopShooting(),
+
+                follow(follower, flowerBuffer()),
+                mech.flowerDown(),
+                mech.intakeOn(),
+                waitMs(250),
+                mech.followWithTimeout(follower, flowerCollect(), 0.5),
+                waitMs(1000),
+
+                mech.shooterOn(),
+                follow(follower, shoot2Buffer()),
+                follow(follower, shoot2()),
+                mech.startShooting(),
+                waitMs(1500),
+                mech.flowerUp(),
+                mech.stopShooting(),
+
+                follow(follower, waitingPath()),
+                waitUntil(() -> autoTimer.seconds() >= 25.0),
+
+                follow(follower, returnPose()),
+                follow(follower, park())
+        );
+
+        Command emergencyParkBranch = sequential(
+                mech.stopShooting(),
+                mech.flowerUp(),
+                follow(follower, emergencyParkBuffer()),
+                follow(follower, park())
+        );
+
         return sequential(
                 instant(() -> {
                     autoTimer.reset();
                     tagDetected = false;
                 }),
 
-                shooterOn(),
-                instant(() -> FlowerMechanism.setPosition(0.25)),
+                mech.shooterOn(),
+                mech.flowerTo(0.25),
                 waitUntil(() -> {
-                    if (isGoalUp()) {
+                    if (mech.isGoalUp()) {
                         tagDetected = true;
                         return true;
                     }
                     return autoTimer.seconds() >= 25.0;
                 }),
 
-                waitMs(500).until(() -> !tagDetected),
-                instant(() -> {
-                    if (tagDetected) {
-                        FlowerMechanism.setPosition(0.025);
-                    }
-                }),
-                startShooting().until(() -> !tagDetected),
-                waitMs(1500).until(() -> !tagDetected),
-                stopShooting().until(() -> !tagDetected),
-
-                follow(follower, flowerBuffer()).until(() -> !tagDetected),
-                instant(() -> {
-                    if (tagDetected) {
-                        FlowerMechanism.setPosition(flowerDown);
-                    }
-                }).until(() -> !tagDetected),
-                intakeOn().until(() -> !tagDetected),
-                waitMs(250).until(() -> !tagDetected),
-                followWithTimeout(flowerCollect()).until(() -> !tagDetected),
-                waitMs(1000).until(() -> !tagDetected),
-
-                shooterOn().until(() -> !tagDetected),
-                follow(follower, shoot2Buffer()).until(() -> !tagDetected),
-                follow(follower, shoot2()).until(() -> !tagDetected),
-                startShooting().until(() -> !tagDetected),
-                waitMs(1500).until(() -> !tagDetected),
-                instant(() -> {
-                    if (tagDetected) {
-                        FlowerMechanism.setPosition(0.025);
-                    }
-                }).until(() -> !tagDetected),
-                stopShooting().until(() -> !tagDetected),
-
-                follow(follower, waitingPath()).until(() -> !tagDetected),
-                waitUntil(() -> !tagDetected || autoTimer.seconds() >= 25.0),
-
-                follow(follower, returnPose()).until(() -> !tagDetected),
-                follow(follower, park()).until(() -> !tagDetected),
-
-                instant(() -> {
-                    if (!tagDetected) {
-                        stopShooting();
-                        FlowerMechanism.setPosition(0.025);
-                    }
-                }),
-                follow(follower, emergencyParkBuffer()).until(() -> tagDetected),
-                follow(follower, park()).until(() -> !tagDetected)
+                conditional(() -> tagDetected, normalBranch, emergencyParkBranch)
         );
     }
 
     @SuppressLint("DefaultLocale")
     @Override
     public void runOpMode() {
-
         Scheduler.reset();
         follower = Constants.create(hardwareMap);
         follower.setPose(start);
         follower.update();
 
-        // --- INSTANTLY CACHE RAW START POSE ON INIT ---
-        PoseStorage.currentPose = follower.pose();
-        PoseStorage.hasAutoPose = true;
+        // Instantly cache start pose on init
+        AutoMechanisms.cachePose(follower.pose());
 
-        Shooter = hardwareMap.get(DcMotor.class, "Shooter");
-        Intake = hardwareMap.get(DcMotor.class, "Intake");
-        Transfer = hardwareMap.get(DcMotor.class, "Transfer");
-        FlowerMechanism = hardwareMap.get(Servo.class, "Flower Mechanism");
-        Servo turret = hardwareMap.get(Servo.class, "Turret");
+        mech = new AutoMechanisms(
+                hardwareMap,
+                100, 15,
+                1460, 2400, 2800,
+                0.025, 0.35, 0.025,
+                0.52,
+                true
+        );
 
-        limelight = hardwareMap.get(Limelight3A.class, "Ethernet Device");
-        limelight.pipelineSwitch(0);
-        limelight.start();
+        telemetry.setMsTransmissionInterval(100);
+        ElapsedTime telemetryTimer = new ElapsedTime();
 
-        Shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        ((DcMotorEx) Shooter).setVelocityPIDFCoefficients(100, 0, 0, 15);
-        Shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        Shooter.setDirection(DcMotor.Direction.REVERSE);
-        Shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        try {
+            waitForStart();
+            if (isStopRequested()) return;
 
-        Intake.setDirection(DcMotor.Direction.REVERSE);
-        Intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-        Intake.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        ((DcMotorEx) Intake).setVelocityPIDFCoefficients(30, 0, 0, 16);
-        Intake.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            schedule(autoRoutine());
+            telemetryTimer.reset();
 
-        Transfer.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        ((DcMotorEx) Transfer).setVelocityPIDFCoefficients(30, 0, 0, 14);
-        Transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            //noinspection WhileCanBeDoWhile
+            while (opModeIsActive()) {
+                mech.clearBulkCache();
+                follower.update();
+                Scheduler.execute();
 
-        turret.setPosition(0.52);
-        FlowerMechanism.setPosition(flowerUp);
+                Pose current = follower.pose();
+                AutoMechanisms.cachePose(current);
 
-        waitForStart();
-        schedule(autoRoutine());
+                if (telemetryTimer.milliseconds() >= 150) {
+                    if (current != null) {
+                        telemetry.addData("x", current.x());
+                        telemetry.addData("y", current.y());
+                        telemetry.addData("heading (deg)", Math.toDegrees(current.heading()));
+                    }
+                    telemetry.addData("Shooter Velocity", mech.getShooterVelocity());
+                    telemetry.addData("Limelight Target Valid", mech.isGoalUp());
+                    telemetry.addData("Auto Timer", String.format("%.1fs", autoTimer.seconds()));
 
-        while (opModeIsActive()) {
-            follower.update();
-            Scheduler.execute();
+                    if (follower.currentPath() != null) {
+                        telemetry.addData("Current path distance remaining", follower.distanceToEndpoint());
+                        telemetry.addData("Path number", follower.pathIndex());
+                    }
 
-            // --- CONTINUOUSLY CACHE VALID POSE ---
-            Pose current = follower.pose();
-            if (current != null && (current.x() != 0 || current.y() != 0)) {
-                PoseStorage.currentPose = current;
-                PoseStorage.hasAutoPose = true;
+                    telemetry.update();
+                    telemetryTimer.reset();
+                }
             }
-
-            boolean targetVisible = isGoalUp();
-
-            assert current != null;
-            telemetry.addData("x", current.x());
-            telemetry.addData("y", current.y());
-            telemetry.addData("heading", current.heading());
-            telemetry.addData("Shooter Velocity", ((DcMotorEx) Shooter).getVelocity());
-            telemetry.addData("Limelight Target Valid", targetVisible);
-            telemetry.addData("Auto Timer", String.format("%.1fs", autoTimer.seconds()));
-
-            if (follower.currentPath() != null) {
-                telemetry.addData("Current path distance remaining", follower.distanceToEndpoint());
-                telemetry.addData("Path number", follower.pathIndex());
-            }
-
-            telemetry.update();
+        } finally {
+            AutoMechanisms.cachePose(follower.pose());
+            mech.stopLimelight();
         }
-
-        // --- FINAL SAFEGUARD CACHE UPON TERMINATION ---
-        Pose finalPose = follower.pose();
-        if (finalPose != null && (finalPose.x() != 0 || finalPose.y() != 0)) {
-            PoseStorage.currentPose = finalPose;
-            PoseStorage.hasAutoPose = true;
-        }
-
-        follower.update();
     }
 }

@@ -22,6 +22,7 @@ import java.util.function.Supplier;
 import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
+@SuppressWarnings("all")
 public class Tests extends Procedure {
     enum Test {
         @DisplayName("Hold Test")
@@ -129,6 +130,7 @@ public class Tests extends Procedure {
     }
 }
 
+@SuppressWarnings("all")
 class TestsHold extends TuningOpMode<Boolean> {
     Function<HardwareMap, Follower> followerFunction;
 
@@ -153,6 +155,7 @@ class TestsHold extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class TestsLine extends TuningOpMode<Boolean> {
     Function<HardwareMap, Follower> followerFunction;
     double distance;
@@ -194,6 +197,7 @@ class TestsLine extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class TestsCurve extends TuningOpMode<Boolean> {
     Function<HardwareMap, Follower> followerFunction;
     double distance;
@@ -235,6 +239,7 @@ class TestsCurve extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class TestsInterpolation extends TuningOpMode<Boolean> {
     Function<HardwareMap, Follower> followerFunction;
     double distance;
@@ -276,6 +281,7 @@ class TestsInterpolation extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class TestsLocalization extends TuningOpMode<Boolean> {
     Function<HardwareMap, Drivetrain> drivetrainFunction;
     Function<HardwareMap, Localizer> localizerFunction;
@@ -307,6 +313,7 @@ class TestsLocalization extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class TestsOdometry extends TuningOpMode<Boolean> {
     Function<HardwareMap, Drivetrain> drivetrainFunction;
     Function<HardwareMap, Localizer> localizerFunction;
@@ -436,6 +443,7 @@ class TestsOdometry extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class TestsDriving extends TuningOpMode<Boolean> {
     Function<HardwareMap, Drivetrain> drivetrainFunction;
 
@@ -455,6 +463,7 @@ class TestsDriving extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class TestsPose extends TuningOpMode<Boolean> {
     Function<HardwareMap, Localizer> localizerFunction;
 

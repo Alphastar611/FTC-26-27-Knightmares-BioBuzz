@@ -12,6 +12,7 @@ import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 
 import java.util.List;
 
+@SuppressWarnings("all")
 public class TwoWheelTuner extends Procedure {
 
     public TwoWheelTuner() {
@@ -161,6 +162,7 @@ class TwoWheelSetup {
     }
 }
 
+@SuppressWarnings("all")
 class TwoWheelForwardResolution extends TuningOpMode<Double> {
 
     TwoWheelSetup values;
@@ -208,6 +210,7 @@ class TwoWheelForwardResolution extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class TwoWheelStrafeResolution extends TuningOpMode<Double> {
 
     TwoWheelSetup values;
@@ -252,6 +255,7 @@ class TwoWheelStrafeResolution extends TuningOpMode<Double> {
     }
 }
 
+@SuppressWarnings("all")
 class TwoWheelForwardDirection extends TuningOpMode<Boolean> {
 
     TwoWheelSetup values;
@@ -294,6 +298,7 @@ class TwoWheelForwardDirection extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class TwoWheelStrafeDirection extends TuningOpMode<Boolean> {
 
     TwoWheelSetup values;
@@ -336,6 +341,7 @@ class TwoWheelStrafeDirection extends TuningOpMode<Boolean> {
     }
 }
 
+@SuppressWarnings("all")
 class TwoWheelOffsets extends TuningOpMode<List<Double>> {
 
     TwoWheelSetup values;
