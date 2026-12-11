@@ -9,12 +9,14 @@ import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.ivy.Command;
+import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
@@ -27,7 +29,7 @@ import java.util.List;
 
 /**
  * Shared autonomous hardware initialization, REV Hub manual bulk caching,
- * shooter/feeder command builders, Limelight AprilTag detection, and pose caching.
+ * shooter/feeder command builders, Limelight AprilTag detection, and pose handoff.
  */
 public class AutoMechanisms {
 
@@ -46,6 +48,8 @@ public class AutoMechanisms {
     public double flowerDownPos;
 
     private final ElapsedTime shooterSpinTimer = new ElapsedTime();
+    private boolean transferUsingEncoder = true;
+    private boolean pipelineConfigured = false;
 
     public AutoMechanisms(
             HardwareMap hardwareMap,
@@ -91,8 +95,9 @@ public class AutoMechanisms {
 
         if (useLimelight) {
             limelight = hardwareMap.get(Limelight3A.class, "Ethernet Device");
-            limelight.pipelineSwitch(0);
+            limelight.setPollRateHz(50);
             limelight.start();
+            ensureLimelightPipeline();
         } else {
             limelight = null;
         }
@@ -113,14 +118,56 @@ public class AutoMechanisms {
         }
     }
 
+    /** Switches Limelight to pipeline 0 once connected, without blocking init if still booting. */
+    public void ensureLimelightPipeline() {
+        if (limelight != null && !pipelineConfigured && limelight.isConnected()) {
+            pipelineConfigured = limelight.pipelineSwitch(0);
+        }
+    }
+
+    public boolean isLimelightConnected() {
+        return limelight != null && limelight.isConnected();
+    }
+
+    /** Displays live sensor & pose diagnostics during Init while keeping Follower timing fresh. */
+    public void waitForStartReady(LinearOpMode opMode, Follower follower) {
+        //noinspection WhileCanBeDoWhile
+        while (!opMode.isStarted() && !opMode.isStopRequested()) {
+            clearBulkCache();
+            follower.update();
+            Pose current = follower.pose();
+            cachePose(current);
+            ensureLimelightPipeline();
+
+            opMode.telemetry.addData("Status", "READY FOR START");
+            if (current != null) {
+                opMode.telemetry.addData("Start Pose", "(%.1f, %.1f) @ %.1f°",
+                        current.x(), current.y(), Math.toDegrees(current.heading()));
+            }
+            if (limelight != null) {
+                boolean connected = isLimelightConnected();
+                opMode.telemetry.addData("Limelight", connected ? "CONNECTED" : "WAITING / CHECK CABLE");
+                if (connected) {
+                    opMode.telemetry.addData("AprilTags Seen", getValidTagCount());
+                }
+            }
+            opMode.telemetry.update();
+            opMode.sleep(50);
+        }
+    }
+
     public void transferHoldBack() {
-        transfer.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        if (transferUsingEncoder) {
+            transfer.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            transferUsingEncoder = false;
+        }
         transfer.setPower(-0.2);
     }
 
     public void transferFeed() {
-        if (transfer.getMode() != DcMotor.RunMode.RUN_USING_ENCODER) {
+        if (!transferUsingEncoder) {
             transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            transferUsingEncoder = true;
         }
         transfer.setVelocity(transferVelocity);
     }
@@ -199,9 +246,10 @@ public class AutoMechanisms {
         return shooter.getVelocity();
     }
 
-    /** Returns the number of valid AprilTags (ID != -1) currently detected by Limelight. */
+    /** Returns the number of valid AprilTags (ID != -1) currently detected by a connected Limelight. */
     public int getValidTagCount() {
-        if (limelight == null) return 0;
+        if (limelight == null || !limelight.isConnected()) return 0;
+        ensureLimelightPipeline();
         try {
             LLResult result = limelight.getLatestResult();
             if (result != null && result.isValid()) {
@@ -232,8 +280,31 @@ public class AutoMechanisms {
         }
     }
 
+    /** Safely clears Scheduler memory, caches final finite pose, stops motors, and halts Limelight. */
+    public void shutdown(Follower follower) {
+        Scheduler.reset();
+        if (follower != null) {
+            cachePose(follower.pose());
+            try {
+                follower.stop();
+            } catch (Exception ignored) {
+            }
+        }
+        try {
+            shooter.setPower(0);
+            intake.setPower(0);
+            transfer.setPower(0);
+        } catch (Exception ignored) {
+        }
+        stopLimelight();
+    }
+
     public static void cachePose(Pose pose) {
-        if (pose != null && (pose.x() != 0 || pose.y() != 0)) {
+        if (pose != null
+                && Double.isFinite(pose.x())
+                && Double.isFinite(pose.y())
+                && Double.isFinite(pose.heading())
+                && (pose.x() != 0 || pose.y() != 0)) {
             PoseStorage.currentPose = pose;
             PoseStorage.hasAutoPose = true;
         }

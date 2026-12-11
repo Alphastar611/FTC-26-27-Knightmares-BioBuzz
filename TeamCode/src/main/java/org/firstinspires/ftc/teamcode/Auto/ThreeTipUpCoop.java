@@ -193,7 +193,7 @@ public class ThreeTipUpCoop extends LinearOpMode {
         ElapsedTime telemetryTimer = new ElapsedTime();
 
         try {
-            waitForStart();
+            mech.waitForStartReady(this, follower);
             if (isStopRequested()) return;
 
             schedule(autoRoutine());
@@ -206,9 +206,7 @@ public class ThreeTipUpCoop extends LinearOpMode {
                 Scheduler.execute();
 
                 Pose current = follower.pose();
-                if (!isStopRequested()) {
-                    AutoMechanisms.cachePose(current);
-                }
+                AutoMechanisms.cachePose(current);
 
                 if (telemetryTimer.milliseconds() >= 150) {
                     int tagCount = mech.getValidTagCount();
@@ -233,8 +231,7 @@ public class ThreeTipUpCoop extends LinearOpMode {
                 }
             }
         } finally {
-            AutoMechanisms.cachePose(follower.pose());
-            mech.stopLimelight();
+            mech.shutdown(follower);
         }
     }
 }

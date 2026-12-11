@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.TeleOp;
 
+import com.pedropathing.math.Pose;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -68,10 +69,16 @@ public class RobotHardware {
                 && pinpointTimer.milliseconds() < 500);
 
         // --- POSE HANDOFF & COORDINATE CONVERSION ---
-        if (useAutoPose && PoseStorage.hasAutoPose && PoseStorage.currentPose != null) {
-            double autoX = PoseStorage.currentPose.x();
-            double autoY = PoseStorage.currentPose.y();
-            double autoHeadingDeg = Math.toDegrees(PoseStorage.currentPose.heading());
+        Pose cachedPose = PoseStorage.currentPose;
+        if (useAutoPose
+                && PoseStorage.hasAutoPose
+                && cachedPose != null
+                && Double.isFinite(cachedPose.x())
+                && Double.isFinite(cachedPose.y())
+                && Double.isFinite(cachedPose.heading())) {
+            double autoX = cachedPose.x();
+            double autoY = cachedPose.y();
+            double autoHeadingDeg = Math.toDegrees(cachedPose.heading());
 
             // Convert Auto frame [0, 144] to Tele-Op frame [-72, 72]
             double teleX = autoY - 72.0;
@@ -87,7 +94,7 @@ public class RobotHardware {
             ));
             Pinpoint.update();
         } else if (useAutoPose) {
-            // Standalone TeleOp start: explicitly apply default starting pose
+            // Standalone TeleOp start (or invalid cached pose): explicitly apply default starting pose
             Pinpoint.setPosition(new Pose2D(
                     DistanceUnit.INCH,
                     Localization.DEFAULT_START_X,

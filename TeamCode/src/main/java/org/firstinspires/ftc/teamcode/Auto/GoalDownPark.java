@@ -111,7 +111,7 @@ public class GoalDownPark extends LinearOpMode {
         ElapsedTime telemetryTimer = new ElapsedTime();
 
         try {
-            waitForStart();
+            mech.waitForStartReady(this, follower);
             if (isStopRequested()) return;
 
             schedule(autoRoutine());
@@ -146,8 +146,7 @@ public class GoalDownPark extends LinearOpMode {
                 }
             }
         } finally {
-            AutoMechanisms.cachePose(follower.pose());
-            mech.stopLimelight();
+            mech.shutdown(follower);
         }
     }
 }

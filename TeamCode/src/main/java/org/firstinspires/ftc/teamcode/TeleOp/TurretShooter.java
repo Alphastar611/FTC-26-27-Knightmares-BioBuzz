@@ -11,6 +11,7 @@ public class TurretShooter {
     public static final double SHOOTER_D = 2220.21;
     public static final double POS_SIDE_VEL_TRIM = -40;
     public static final double MAX_SHOOTER_VEL = 1700.0;
+    public static final double FALLBACK_SHOOTER_VEL = 1500.0;
     public static final double SHOT_TIME = 0.65;
     // Gain converting radial target velocity (in/sec) to flywheel compensation (ticks/sec per in/sec)
     public static final double RADIAL_VEL_KF = 1.0;
@@ -80,8 +81,9 @@ public class TurretShooter {
 
         boolean triggerRumble;
         if (!loc.pinpointOK) {
-            targetTicks = 0.5;
+            targetVel = FALLBACK_SHOOTER_VEL;
             velCorrection = 0;
+            targetTicks = clamp(0.52 + (headingOffset / SERVO_MAX_RANGE), 0.0, 1.0);
             turretInRange = true;
             wasOutOfRange = false;
             triggerRumble = false;

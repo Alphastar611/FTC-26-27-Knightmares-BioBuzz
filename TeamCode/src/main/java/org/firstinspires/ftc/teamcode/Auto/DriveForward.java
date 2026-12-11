@@ -29,6 +29,11 @@ public class DriveForward extends LinearOpMode {
         FR.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         BR.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
+        // Clear any previous odometry Auto pose so TeleOp uses its standalone default start pose
+        PoseStorage.reset();
+        telemetry.addData("Status", "READY FOR START (Timed Park)");
+        telemetry.update();
+
         waitForStart();
         if (isStopRequested()) return;
 

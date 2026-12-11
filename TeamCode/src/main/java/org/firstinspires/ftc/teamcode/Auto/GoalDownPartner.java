@@ -94,6 +94,7 @@ public class GoalDownPartner extends LinearOpMode {
                 mech.shooterOn(),
                 follow(follower, shoot2Buffer()),
                 follow(follower, shoot2()),
+                mech.waitForShooterReady(0.8),
                 mech.startShooting(),
                 waitMs(1500),
                 mech.flowerUp(),
@@ -157,7 +158,7 @@ public class GoalDownPartner extends LinearOpMode {
         ElapsedTime telemetryTimer = new ElapsedTime();
 
         try {
-            waitForStart();
+            mech.waitForStartReady(this, follower);
             if (isStopRequested()) return;
 
             schedule(autoRoutine());
@@ -192,8 +193,7 @@ public class GoalDownPartner extends LinearOpMode {
                 }
             }
         } finally {
-            AutoMechanisms.cachePose(follower.pose());
-            mech.stopLimelight();
+            mech.shutdown(follower);
         }
     }
 }

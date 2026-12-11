@@ -42,6 +42,7 @@ public class MainTeleOp extends LinearOpMode {
                         Math.toDegrees(PoseStorage.currentPose.heading()));
             }
             telemetry.addData("Current Pinpoint Pose", "(%.1f, %.1f) @ %.1f°", localization.x, localization.y, localization.yaw);
+            telemetry.addData("Pinpoint Status", localization.status);
             telemetry.update();
             sleep(50);
         }
@@ -131,10 +132,11 @@ public class MainTeleOp extends LinearOpMode {
                         turretShooter.velocityOffset, turretShooter.headingOffset);
                 telemetry.addData("Flower Down Pos", "%.3f (%s)",
                         feeder.getFlowerDownPos(), feeder.flowerOn ? "DOWN" : "UP");
-                telemetry.addData("Pinpoint OK", localization.pinpointOK);
+                telemetry.addData("Pinpoint", localization.pinpointOK ? "OK" : localization.status);
                 telemetry.update();
                 telemetryTimer.reset();
             }
         }
+        gamepad1.stopRumble();
     }
 }

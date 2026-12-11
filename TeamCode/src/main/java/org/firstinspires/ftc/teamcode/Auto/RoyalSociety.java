@@ -87,7 +87,7 @@ public class RoyalSociety extends LinearOpMode {
         ElapsedTime telemetryTimer = new ElapsedTime();
 
         try {
-            waitForStart();
+            mech.waitForStartReady(this, follower);
             if (isStopRequested()) return;
 
             schedule(autoRoutine());
@@ -120,7 +120,7 @@ public class RoyalSociety extends LinearOpMode {
                 }
             }
         } finally {
-            AutoMechanisms.cachePose(follower.pose());
+            mech.shutdown(follower);
         }
     }
 }

@@ -6,6 +6,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;
+import org.firstinspires.ftc.teamcode.Auto.PoseStorage;
 
 public class Localization {
 
@@ -13,10 +14,14 @@ public class Localization {
     public static final double DEFAULT_START_Y = 70.0;
     public static final double DEFAULT_START_HEADING = -90.0;
     public static final double VEL_SMOOTHING = 0.5;
+    // Grace period (ms) so a 1-frame ESD/CRC I2C glitch doesn't jerk the turret
+    public static final double FAULT_GRACE_MS = 250.0;
 
     private final RobotHardware Hardware;
     private final ElapsedTime resetTimer = new ElapsedTime();
-    private boolean resetPending;
+    private final ElapsedTime healthyTimer = new ElapsedTime();
+    private boolean resetPending = false;
+    private boolean hasBeenReady = false;
 
     public double x = DEFAULT_START_X;
     public double y = DEFAULT_START_Y;
@@ -24,12 +29,14 @@ public class Localization {
     public double yawRad = Math.toRadians(DEFAULT_START_HEADING);
     public double velX = 0, velY = 0, headingVel = 0;
     public boolean pinpointOK = false;
+    public GoBildaPinpointDriver.DeviceStatus status = GoBildaPinpointDriver.DeviceStatus.NOT_READY;
 
     // Reads whatever position is currently on the Pinpoint (set by RobotHardware init)
     public Localization(RobotHardware hw) {
         this.Hardware = hw;
         try {
             Hardware.Pinpoint.update();
+            status = Hardware.Pinpoint.getDeviceStatus();
             double px = Hardware.Pinpoint.getPosX(DistanceUnit.INCH);
             double py = Hardware.Pinpoint.getPosY(DistanceUnit.INCH);
             double heading = Hardware.Pinpoint.getHeading(AngleUnit.DEGREES);
@@ -38,14 +45,26 @@ public class Localization {
                 this.y = py;
                 this.yaw = heading;
                 this.yawRad = Math.toRadians(heading);
+                boolean isReady = status == GoBildaPinpointDriver.DeviceStatus.READY;
+                if (isReady) {
+                    hasBeenReady = true;
+                    pinpointOK = true;
+                    healthyTimer.reset();
+                }
             }
-        } catch (Exception ignored) {}
-        resetPending = false;
+        } catch (Exception ignored) {
+        }
     }
 
-    // Manual re-localization trigger (resets IMU and snaps back to DEFAULT constants after 500ms)
+    // Manual re-localization trigger (recalibrates IMU and cleanly snaps back to DEFAULT constants)
     public void resetPose() {
+        PoseStorage.reset();
         Hardware.Pinpoint.resetPosAndIMU();
+        x = DEFAULT_START_X;
+        y = DEFAULT_START_Y;
+        yaw = DEFAULT_START_HEADING;
+        yawRad = Math.toRadians(DEFAULT_START_HEADING);
+        velX = velY = headingVel = 0;
         resetTimer.reset();
         resetPending = true;
     }
@@ -55,16 +74,28 @@ public class Localization {
     }
 
     public void update() {
-        if (resetPending && resetTimer.milliseconds() >= 500) {
-            Hardware.Pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, DEFAULT_START_X, DEFAULT_START_Y, AngleUnit.DEGREES, DEFAULT_START_HEADING));
-            resetPending = false;
-            velX = velY = headingVel = 0;
-        }
-
         try {
             Hardware.Pinpoint.update();
-            pinpointOK = Hardware.Pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
-            if (pinpointOK) {
+            status = Hardware.Pinpoint.getDeviceStatus();
+
+            if (resetPending) {
+                if ((resetTimer.milliseconds() >= 300
+                        && status != GoBildaPinpointDriver.DeviceStatus.CALIBRATING)
+                        || resetTimer.milliseconds() >= 800) {
+                    Hardware.Pinpoint.setPosition(new Pose2D(
+                            DistanceUnit.INCH,
+                            DEFAULT_START_X,
+                            DEFAULT_START_Y,
+                            AngleUnit.DEGREES,
+                            DEFAULT_START_HEADING
+                    ));
+                    resetPending = false;
+                }
+                return;
+            }
+
+            boolean isReady = status == GoBildaPinpointDriver.DeviceStatus.READY;
+            if (isReady) {
                 double px = Hardware.Pinpoint.getPosX(DistanceUnit.INCH);
                 double py = Hardware.Pinpoint.getPosY(DistanceUnit.INCH);
                 double heading = Hardware.Pinpoint.getHeading(AngleUnit.DEGREES);
@@ -84,10 +115,24 @@ public class Localization {
                     if (Double.isFinite(hv)) {
                         headingVel += VEL_SMOOTHING * (hv - headingVel);
                     }
+                    hasBeenReady = true;
+                    healthyTimer.reset();
+                    pinpointOK = true;
+                    return;
                 }
             }
+
+            // Tolerate brief 1-frame CRC/ESD reads without twitching; flag persistent faults after 250ms
+            pinpointOK = hasBeenReady && (healthyTimer.milliseconds() <= FAULT_GRACE_MS);
+            if (!pinpointOK) {
+                velX = velY = headingVel = 0;
+            }
         } catch (Exception ignored) {
-            pinpointOK = false;
+            status = GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ;
+            pinpointOK = hasBeenReady && (healthyTimer.milliseconds() <= FAULT_GRACE_MS);
+            if (!pinpointOK) {
+                velX = velY = headingVel = 0;
+            }
         }
     }
 }

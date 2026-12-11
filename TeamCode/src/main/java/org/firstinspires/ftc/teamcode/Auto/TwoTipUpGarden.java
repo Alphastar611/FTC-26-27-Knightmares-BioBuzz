@@ -177,6 +177,7 @@ public class TwoTipUpGarden extends LinearOpMode {
 
                 // Score for the third time
                 instant(() -> mech.shooterVelocity = 1480),
+                mech.shooterOn(),
                 follow(follower, score3()),
                 mech.flowerUp(),
                 mech.executeShotSequence(),
@@ -229,7 +230,7 @@ public class TwoTipUpGarden extends LinearOpMode {
         ElapsedTime telemetryTimer = new ElapsedTime();
 
         try {
-            waitForStart();
+            mech.waitForStartReady(this, follower);
             if (isStopRequested()) return;
 
             schedule(autoRoutine());
@@ -242,9 +243,7 @@ public class TwoTipUpGarden extends LinearOpMode {
                 Scheduler.execute();
 
                 Pose current = follower.pose();
-                if (!isStopRequested()) {
-                    AutoMechanisms.cachePose(current);
-                }
+                AutoMechanisms.cachePose(current);
 
                 if (telemetryTimer.milliseconds() >= 150) {
                     if (current != null) {
@@ -265,8 +264,7 @@ public class TwoTipUpGarden extends LinearOpMode {
                 }
             }
         } finally {
-            AutoMechanisms.cachePose(follower.pose());
-            mech.stopLimelight();
+            mech.shutdown(follower);
         }
     }
 }
