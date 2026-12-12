@@ -19,6 +19,10 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 public class RobotHardware {
 
+    // Shooter velocity PIDF gains (balanced between Auto's 50/15 and smooth non-overshooting response)
+    public static final double SHOOTER_KP = 50.0;
+    public static final double SHOOTER_KF = 15.0;
+
     public DcMotor FL, BL, FR, BR;
     public DcMotorEx Shooter, Intake, Transfer;
     public ServoImplEx Turret;
@@ -61,12 +65,14 @@ public class RobotHardware {
                 Constants.localizerConfig.offsetUnits.get()
         );
 
-        // Wait up to 500ms for Pinpoint to reach READY state before applying pose
+        // Recalibrate Pinpoint IMU gyro zero-offset while stationary to eliminate yaw drift
+        Pinpoint.recalibrateIMU();
         ElapsedTime pinpointTimer = new ElapsedTime();
         do {
             Pinpoint.update();
-        } while (Pinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY
-                && pinpointTimer.milliseconds() < 500);
+        } while ((pinpointTimer.milliseconds() < 300
+                || Pinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY)
+                && pinpointTimer.milliseconds() < 800);
 
         // --- POSE HANDOFF & COORDINATE CONVERSION ---
         Pose cachedPose = PoseStorage.currentPose;
@@ -105,7 +111,7 @@ public class RobotHardware {
             Pinpoint.update();
         }
 
-        setupVelocityMotor(Shooter, DcMotor.Direction.REVERSE, 50, 14);
+        setupVelocityMotor(Shooter, DcMotor.Direction.REVERSE, SHOOTER_KP, SHOOTER_KF);
         Intake.setDirection(DcMotor.Direction.REVERSE);
         Intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         Intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
@@ -128,7 +134,6 @@ public class RobotHardware {
         refreshTimer.reset();
     }
 
-    @SuppressWarnings("SameParameterValue")
     private void setupVelocityMotor(DcMotorEx motor, DcMotor.Direction dir, double p, double f) {
         motor.setDirection(dir);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);

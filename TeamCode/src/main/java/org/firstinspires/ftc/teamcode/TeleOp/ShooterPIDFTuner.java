@@ -36,8 +36,8 @@ public class ShooterPIDFTuner extends LinearOpMode {
 
     // Default starting values (matching current RobotHardware defaults)
     private static final double DEFAULT_TARGET_VEL = 1500.0;
-    private static final double DEFAULT_KP = 50.0;
-    private static final double DEFAULT_KF = 14.0;
+    private static final double DEFAULT_KP = RobotHardware.SHOOTER_KP;
+    private static final double DEFAULT_KF = RobotHardware.SHOOTER_KF;
 
     // Step sizes for Coarse and Fine-tuning modes
     private static final double VEL_STEP_COARSE = 50.0;
