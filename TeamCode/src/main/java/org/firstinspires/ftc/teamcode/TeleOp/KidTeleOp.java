@@ -7,8 +7,6 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-import java.util.List;
-
 // Kid-friendly TeleOp: strictly robot-centric half-power drive, intake, and constant 1500 ticks/s shooting.
 // No turret, no flower mechanism, and no Pinpoint dependency.
 //
@@ -29,7 +27,7 @@ public class KidTeleOp extends LinearOpMode {
     @Override
     @SuppressWarnings("ReassignedVariable")
     public void runOpMode() {
-        List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);
+        LynxModule[] hubs = hardwareMap.getAll(LynxModule.class).toArray(new LynxModule[0]);
         for (LynxModule hub : hubs) {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
@@ -166,8 +164,12 @@ public class KidTeleOp extends LinearOpMode {
                 }
             }
         } finally {
+            shooter.setVelocity(0.0);
             shooter.setPower(0.0);
             intake.setPower(0.0);
+            if (transferUsingEncoder) {
+                transfer.setVelocity(0.0);
+            }
             transfer.setPower(0.0);
             fl.setPower(0.0);
             bl.setPower(0.0);

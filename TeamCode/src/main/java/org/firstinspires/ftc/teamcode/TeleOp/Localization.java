@@ -13,9 +13,20 @@ public class Localization {
     public static final double DEFAULT_START_X = -7;
     public static final double DEFAULT_START_Y = 70.0;
     public static final double DEFAULT_START_HEADING = -90.0;
+    public static final double DEFAULT_START_HEADING_RAD = Math.toRadians(DEFAULT_START_HEADING);
+    public static final Pose2D DEFAULT_START_POSE = new Pose2D(
+            DistanceUnit.INCH,
+            DEFAULT_START_X,
+            DEFAULT_START_Y,
+            AngleUnit.DEGREES,
+            DEFAULT_START_HEADING
+    );
     public static final double VEL_SMOOTHING = 0.5;
     // Grace period (ms) so a 1-frame ESD/CRC I2C glitch doesn't jerk the turret
     public static final double FAULT_GRACE_MS = 250.0;
+
+    private static final double DEFAULT_COS_YAW = Math.cos(DEFAULT_START_HEADING_RAD);
+    private static final double DEFAULT_SIN_YAW = Math.sin(DEFAULT_START_HEADING_RAD);
 
     private final RobotHardware Hardware;
     private final ElapsedTime resetTimer = new ElapsedTime();
@@ -26,7 +37,9 @@ public class Localization {
     public double x = DEFAULT_START_X;
     public double y = DEFAULT_START_Y;
     public double yaw = DEFAULT_START_HEADING;
-    public double yawRad = Math.toRadians(DEFAULT_START_HEADING);
+    public double yawRad = DEFAULT_START_HEADING_RAD;
+    public double cosYaw = DEFAULT_COS_YAW;
+    public double sinYaw = DEFAULT_SIN_YAW;
     public double velX = 0, velY = 0, headingVel = 0;
     public boolean pinpointOK = false;
     public GoBildaPinpointDriver.DeviceStatus status = GoBildaPinpointDriver.DeviceStatus.NOT_READY;
@@ -43,8 +56,7 @@ public class Localization {
             if (Double.isFinite(px) && Double.isFinite(py) && Double.isFinite(heading)) {
                 this.x = px;
                 this.y = py;
-                this.yaw = heading;
-                this.yawRad = Math.toRadians(heading);
+                updateHeadingTrig(heading);
                 boolean isReady = status == GoBildaPinpointDriver.DeviceStatus.READY;
                 if (isReady) {
                     hasBeenReady = true;
@@ -63,7 +75,9 @@ public class Localization {
         x = DEFAULT_START_X;
         y = DEFAULT_START_Y;
         yaw = DEFAULT_START_HEADING;
-        yawRad = Math.toRadians(DEFAULT_START_HEADING);
+        yawRad = DEFAULT_START_HEADING_RAD;
+        cosYaw = DEFAULT_COS_YAW;
+        sinYaw = DEFAULT_SIN_YAW;
         velX = velY = headingVel = 0;
         resetTimer.reset();
         resetPending = true;
@@ -79,16 +93,12 @@ public class Localization {
             status = Hardware.Pinpoint.getDeviceStatus();
 
             if (resetPending) {
-                if ((resetTimer.milliseconds() >= 300
+                double resetElapsedMs = resetTimer.milliseconds();
+                if ((resetElapsedMs >= 300
                         && status != GoBildaPinpointDriver.DeviceStatus.CALIBRATING)
-                        || resetTimer.milliseconds() >= 800) {
-                    Hardware.Pinpoint.setPosition(new Pose2D(
-                            DistanceUnit.INCH,
-                            DEFAULT_START_X,
-                            DEFAULT_START_Y,
-                            AngleUnit.DEGREES,
-                            DEFAULT_START_HEADING
-                    ));
+                        || resetElapsedMs >= 800) {
+                    Hardware.Pinpoint.setPosition(DEFAULT_START_POSE);
+                    healthyTimer.reset();
                     resetPending = false;
                 }
                 return;
@@ -106,8 +116,9 @@ public class Localization {
                 if (Double.isFinite(px) && Double.isFinite(py) && Double.isFinite(heading)) {
                     x = px;
                     y = py;
-                    yaw = heading;
-                    yawRad = Math.toRadians(heading);
+                    if (heading != yaw) {
+                        updateHeadingTrig(heading);
+                    }
                     if (Double.isFinite(vx) && Double.isFinite(vy)) {
                         velX += VEL_SMOOTHING * (vx - velX);
                         velY += VEL_SMOOTHING * (vy - velY);
@@ -134,5 +145,13 @@ public class Localization {
                 velX = velY = headingVel = 0;
             }
         }
+    }
+
+    private void updateHeadingTrig(double headingDeg) {
+        yaw = headingDeg;
+        double rad = Math.toRadians(headingDeg);
+        yawRad = rad;
+        cosYaw = Math.cos(rad);
+        sinYaw = Math.sin(rad);
     }
 }

@@ -191,12 +191,13 @@ public class ThreeTipUpCoop extends LinearOpMode {
 
         telemetry.setMsTransmissionInterval(100);
         ElapsedTime telemetryTimer = new ElapsedTime();
+        Command routine = autoRoutine();
 
         try {
             mech.waitForStartReady(this, follower);
             if (isStopRequested()) return;
 
-            schedule(autoRoutine());
+            schedule(routine);
             telemetryTimer.reset();
 
             //noinspection WhileCanBeDoWhile

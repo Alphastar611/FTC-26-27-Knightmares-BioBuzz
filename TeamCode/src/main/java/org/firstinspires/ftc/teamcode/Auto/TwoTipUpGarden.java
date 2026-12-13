@@ -165,10 +165,18 @@ public class TwoTipUpGarden extends LinearOpMode {
                 mech.flowerTo(0.3),
                 follow(follower, checkGoal()),
 
-                // 1. Scan for 1 second & evaluate Limelight
-                instant(scanTimer::reset),
-                waitUntil(() -> scanTimer.seconds() >= 1.0),
-                instant(() -> shouldExtraShoot = mech.isGoalUp()),
+                // 1. Scan up to 1 second & latch Limelight detection immediately to save time and avoid flicker misses
+                instant(() -> {
+                    scanTimer.reset();
+                    shouldExtraShoot = false;
+                }),
+                waitUntil(() -> {
+                    if (mech.isGoalUp()) {
+                        shouldExtraShoot = true;
+                        return true;
+                    }
+                    return scanTimer.seconds() >= 1.0;
+                }),
 
                 // 2. Branch cleanly without running commands from the skipped branch
                 conditional(() -> shouldExtraShoot, extraShootAndDetourBranch, score2AndStandardBranch),
@@ -228,12 +236,13 @@ public class TwoTipUpGarden extends LinearOpMode {
 
         telemetry.setMsTransmissionInterval(100);
         ElapsedTime telemetryTimer = new ElapsedTime();
+        Command routine = autoRoutine();
 
         try {
             mech.waitForStartReady(this, follower);
             if (isStopRequested()) return;
 
-            schedule(autoRoutine());
+            schedule(routine);
             telemetryTimer.reset();
 
             //noinspection WhileCanBeDoWhile

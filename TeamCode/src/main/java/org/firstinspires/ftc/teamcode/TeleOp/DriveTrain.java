@@ -7,6 +7,8 @@ public class DriveTrain {
     public static final double STICK_DEADBAND = 0.05;
     public static final double FIELD_FORWARD_OFFSET_DEG = -90.0;
     private static final double FIELD_FORWARD_OFFSET_RAD = Math.toRadians(FIELD_FORWARD_OFFSET_DEG);
+    private static final double COS_FORWARD_OFFSET = Math.cos(FIELD_FORWARD_OFFSET_RAD);
+    private static final double SIN_FORWARD_OFFSET = Math.sin(FIELD_FORWARD_OFFSET_RAD);
 
     private final RobotHardware Hardware;
     private final double[] lastDrive = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
@@ -29,6 +31,26 @@ public class DriveTrain {
         update(rawY, rawX, rawRX, 0.0);
     }
 
+    public void update(double rawY, double rawX, double rawRX, Localization loc) {
+        double rawDeadY = deadband(rawY);
+        double rawDeadX = deadband(rawX);
+        double rx = deadband(rawRX);
+
+        double x;
+        double y;
+        if (fieldCentric && (rawDeadX != 0.0 || rawDeadY != 0.0)) {
+            double cosA = loc.cosYaw * COS_FORWARD_OFFSET + loc.sinYaw * SIN_FORWARD_OFFSET;
+            double sinA = loc.sinYaw * COS_FORWARD_OFFSET - loc.cosYaw * SIN_FORWARD_OFFSET;
+            x = rawDeadX * cosA - rawDeadY * sinA;
+            y = rawDeadX * sinA + rawDeadY * cosA;
+        } else {
+            x = rawDeadX;
+            y = rawDeadY;
+        }
+
+        applyMercan(y, x, rx);
+    }
+
     public void update(double rawY, double rawX, double rawRX, double headingRadians) {
         double rawDeadY = deadband(rawY);
         double rawDeadX = deadband(rawX);
@@ -36,7 +58,7 @@ public class DriveTrain {
 
         double x;
         double y;
-        if (fieldCentric) {
+        if (fieldCentric && (rawDeadX != 0.0 || rawDeadY != 0.0)) {
             double effectiveHeading = headingRadians - FIELD_FORWARD_OFFSET_RAD;
             double cosA = Math.cos(effectiveHeading);
             double sinA = Math.sin(effectiveHeading);
@@ -47,6 +69,10 @@ public class DriveTrain {
             y = rawDeadY;
         }
 
+        applyMercan(y, x, rx);
+    }
+
+    private void applyMercan(double y, double x, double rx) {
         double fl = (y - x) - rx;
         double bl = (y + x) - rx;
         double fr = (y + x) + rx;

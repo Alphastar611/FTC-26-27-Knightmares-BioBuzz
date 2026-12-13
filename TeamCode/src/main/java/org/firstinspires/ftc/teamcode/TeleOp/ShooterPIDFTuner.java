@@ -13,8 +13,6 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 import java.util.Iterator;
-import java.util.List;
-import java.util.Locale;
 
 // Standalone utility OpMode for live tuning of the Shooter velocity PIDF controller.
 // Completely independent of MainTeleOp.
@@ -60,8 +58,9 @@ public class ShooterPIDFTuner extends LinearOpMode {
     private static final double STICK_DEADBAND = 0.05;
 
     @Override
+    @SuppressWarnings("ReassignedVariable")
     public void runOpMode() {
-        List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);
+        LynxModule[] hubs = hardwareMap.getAll(LynxModule.class).toArray(new LynxModule[0]);
         for (LynxModule hub : hubs) {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
@@ -115,53 +114,33 @@ public class ShooterPIDFTuner extends LinearOpMode {
         flower.setPosition(FLOWER_UP_POS);
 
         // Live tunable state
-        @SuppressWarnings("ReassignedVariable")
         double targetVel = DEFAULT_TARGET_VEL;
-        @SuppressWarnings("ReassignedVariable")
         double kP = DEFAULT_KP;
-        @SuppressWarnings("ReassignedVariable")
         double kF = DEFAULT_KF;
-        @SuppressWarnings("ReassignedVariable")
         boolean fineMode = false;
-        @SuppressWarnings("ReassignedVariable")
         boolean shooterOn = true;
-        @SuppressWarnings("ReassignedVariable")
         boolean flowerDown = false;
 
         // Hardware write-caching state (only send commands over Lynx bus when values change)
-        @SuppressWarnings("ReassignedVariable")
         boolean pidDirty = true;
-        @SuppressWarnings("ReassignedVariable")
         boolean shooterCmdDirty = true;
-        @SuppressWarnings("ReassignedVariable")
         boolean isFeeding = false;
-        @SuppressWarnings("ReassignedVariable")
         boolean transferUsingEncoder = false;
-        @SuppressWarnings("ReassignedVariable")
         double lastIntakePower = Double.NaN;
-        @SuppressWarnings("ReassignedVariable")
         double lastTransferCmd = Double.NaN;
-        @SuppressWarnings("ReassignedVariable")
         double lastFlowerPos = FLOWER_UP_POS;
         double[] lastDrive = {0.0, 0.0, 0.0, 0.0};
 
         // Shot dip & recovery tracking
         ElapsedTime recoveryTimer = new ElapsedTime();
         ElapsedTime telemetryTimer = new ElapsedTime();
-        ElapsedTime loopTimer = new ElapsedTime();
-        @SuppressWarnings("ReassignedVariable")
+        int loopCount = 0;
         boolean wasAtSpeed = false;
-        @SuppressWarnings("ReassignedVariable")
         boolean measuringRecovery = false;
-        @SuppressWarnings("ReassignedVariable")
         double shotMinVel = 0.0;
-        @SuppressWarnings("ReassignedVariable")
         double lastShotDrop = 0.0;
-        @SuppressWarnings("ReassignedVariable")
         double lastRecoveryMs = 0.0;
-        @SuppressWarnings("ReassignedVariable")
         double windowMinVel = Double.POSITIVE_INFINITY;
-        @SuppressWarnings("ReassignedVariable")
         double windowMaxVel = Double.NEGATIVE_INFINITY;
 
         telemetry.setMsTransmissionInterval(100);
@@ -177,13 +156,11 @@ public class ShooterPIDFTuner extends LinearOpMode {
         if (isStopRequested()) return;
 
         telemetryTimer.reset();
-        loopTimer.reset();
 
         try {
             //noinspection WhileCanBeDoWhile
             while (opModeIsActive()) {
-                double loopMs = loopTimer.milliseconds();
-                loopTimer.reset();
+                loopCount++;
 
                 for (LynxModule hub : hubs) {
                     hub.clearBulkCache();
@@ -263,7 +240,7 @@ public class ShooterPIDFTuner extends LinearOpMode {
                     if (shooterOn && targetVel > 0) {
                         shooter.setVelocity(targetVel);
                     } else {
-                        shooter.setPower(0.0);
+                        shooter.setVelocity(0.0);
                     }
                     shooterCmdDirty = false;
                 }
@@ -361,7 +338,12 @@ public class ShooterPIDFTuner extends LinearOpMode {
                 setDriveMotor(br, 3, pBr / max, lastDrive);
 
                 // --- 5. LIVE TUNING TELEMETRY (150ms interval) ---
-                if (telemetryTimer.milliseconds() >= 150) {
+                double elapsedMs = telemetryTimer.milliseconds();
+                if (elapsedMs >= 150) {
+                    double avgLoopMs = elapsedMs / Math.max(1, loopCount);
+                    loopCount = 0;
+                    telemetryTimer.reset();
+
                     double spread = (windowMaxVel >= windowMinVel) ? (windowMaxVel - windowMinVel) : 0.0;
                     double batteryV = (voltageSensor != null) ? voltageSensor.getVoltage() : 0.0;
 
@@ -378,26 +360,30 @@ public class ShooterPIDFTuner extends LinearOpMode {
                     telemetry.addData("kP (D-Pad L/R)", "%.2f", kP);
                     telemetry.addData("kF (A / Y)", "%.2f", kF);
                     if (lastShotDrop > 0) {
-                        telemetry.addData("Last Shot Dip | Recovery",
-                                lastRecoveryMs >= 0
-                                        ? String.format(Locale.US, "-%.0f ticks/s | %.0f ms", lastShotDrop, lastRecoveryMs)
-                                        : String.format(Locale.US, "-%.0f ticks/s | TIMEOUT (>3s)", lastShotDrop));
+                        if (lastRecoveryMs >= 0) {
+                            telemetry.addData("Last Shot Dip | Recovery", "-%.0f ticks/s | %.0f ms", lastShotDrop, lastRecoveryMs);
+                        } else {
+                            telemetry.addData("Last Shot Dip | Recovery", "-%.0f ticks/s | TIMEOUT (>3s)", lastShotDrop);
+                        }
                     } else {
                         telemetry.addData("Last Shot Dip | Recovery", "Fire a shot with RT to measure");
                     }
                     telemetry.addData("Battery | Loop", "%.2f V | %.1f ms (%.0f Hz)",
-                            batteryV, loopMs, 1000.0 / Math.max(0.1, loopMs));
+                            batteryV, avgLoopMs, 1000.0 / Math.max(0.1, avgLoopMs));
                     telemetry.addData("Values to Copy", "P = %.2f, F = %.2f, Vel = %.0f", kP, kF, targetVel);
                     telemetry.update();
 
                     windowMinVel = actualVel;
                     windowMaxVel = actualVel;
-                    telemetryTimer.reset();
                 }
             }
         } finally {
+            shooter.setVelocity(0.0);
             shooter.setPower(0.0);
             intake.setPower(0.0);
+            if (transferUsingEncoder) {
+                transfer.setVelocity(0.0);
+            }
             transfer.setPower(0.0);
             fl.setPower(0.0);
             bl.setPower(0.0);

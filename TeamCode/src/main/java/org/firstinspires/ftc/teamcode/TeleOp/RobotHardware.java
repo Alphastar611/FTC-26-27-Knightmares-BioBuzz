@@ -23,12 +23,15 @@ public class RobotHardware {
     public static final double SHOOTER_KP = 50.0;
     public static final double SHOOTER_KF = 15.0;
 
+    private static final LynxModule[] EMPTY_HUBS = new LynxModule[0];
+
     public DcMotor FL, BL, FR, BR;
     public DcMotorEx Shooter, Intake, Transfer;
     public ServoImplEx Turret;
     public Servo FlowerMechanism;
     public GoBildaPinpointDriver Pinpoint;
     public List<LynxModule> hubs;
+    private LynxModule[] hubArray = EMPTY_HUBS;
 
     public int refreshSlot = -1;
     private int nextRefreshSlot = 0;
@@ -51,7 +54,8 @@ public class RobotHardware {
         Pinpoint = hwMap.get(GoBildaPinpointDriver.class, "pinpoint");
 
         hubs = hwMap.getAll(LynxModule.class);
-        for (LynxModule hub : hubs) {
+        hubArray = hubs.toArray(EMPTY_HUBS);
+        for (LynxModule hub : hubArray) {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
 
@@ -101,13 +105,7 @@ public class RobotHardware {
             Pinpoint.update();
         } else if (useAutoPose) {
             // Standalone TeleOp start (or invalid cached pose): explicitly apply default starting pose
-            Pinpoint.setPosition(new Pose2D(
-                    DistanceUnit.INCH,
-                    Localization.DEFAULT_START_X,
-                    Localization.DEFAULT_START_Y,
-                    AngleUnit.DEGREES,
-                    Localization.DEFAULT_START_HEADING
-            ));
+            Pinpoint.setPosition(Localization.DEFAULT_START_POSE);
             Pinpoint.update();
         }
 
@@ -143,7 +141,7 @@ public class RobotHardware {
     }
 
     public void beginLoop() {
-        for (LynxModule hub : hubs) {
+        for (LynxModule hub : hubArray) {
             hub.clearBulkCache();
         }
         refreshSlot = -1;
@@ -158,5 +156,23 @@ public class RobotHardware {
         if (refreshSlot == slot || Double.isNaN(last)) return true;
         if (current == 0) return last != 0;
         return Math.abs(current - last) > eps;
+    }
+
+    /** Safely halts all motors on OpMode termination, bypassing SDK lastKnownPower cache staleness. */
+    public void stopAll() {
+        try {
+            Shooter.setVelocity(0.0);
+            Shooter.setPower(0.0);
+            Intake.setPower(0.0);
+            if (Transfer.getMode().isPIDMode()) {
+                Transfer.setVelocity(0.0);
+            }
+            Transfer.setPower(0.0);
+            FL.setPower(0.0);
+            BL.setPower(0.0);
+            FR.setPower(0.0);
+            BR.setPower(0.0);
+        } catch (Exception ignored) {
+        }
     }
 }

@@ -3,7 +3,6 @@ package org.firstinspires.ftc.teamcode.Auto;
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.commands.Commands.waitUntil;
-import static com.pedropathing.ivy.groups.Groups.parallel;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
@@ -26,6 +25,7 @@ import com.qualcomm.robotcore.hardware.ServoImplEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Shared autonomous hardware initialization, REV Hub manual bulk caching,
@@ -33,13 +33,15 @@ import java.util.List;
  */
 public class AutoMechanisms {
 
+    private static final long PIPELINE_RETRY_NS = 500_000_000L; // 500 ms
+
     public final DcMotorEx shooter;
     public final DcMotorEx intake;
     public final DcMotorEx transfer;
     public final Servo flowerMechanism;
     public final ServoImplEx turret;
     public final Limelight3A limelight;
-    private final List<LynxModule> hubs;
+    private final LynxModule[] hubArray;
 
     public int shooterVelocity;
     public int intakeVelocity;
@@ -49,7 +51,12 @@ public class AutoMechanisms {
 
     private final ElapsedTime shooterSpinTimer = new ElapsedTime();
     private boolean transferUsingEncoder = true;
-    private boolean pipelineConfigured = false;
+    private volatile boolean pipelineConfigured = false;
+    private volatile boolean shuttingDown = false;
+    private final AtomicBoolean pipelineSwitchInFlight = new AtomicBoolean(false);
+    private volatile long lastPipelineAttemptNs = 0L;
+    private LLResult cachedLLResult = null;
+    private int cachedTagCount = 0;
 
     public AutoMechanisms(
             HardwareMap hardwareMap,
@@ -70,8 +77,9 @@ public class AutoMechanisms {
         this.flowerUpPos = flowerUpPos;
         this.flowerDownPos = flowerDownPos;
 
-        hubs = hardwareMap.getAll(LynxModule.class);
-        for (LynxModule hub : hubs) {
+        List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);
+        hubArray = hubs.toArray(new LynxModule[0]);
+        for (LynxModule hub : hubArray) {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
 
@@ -113,15 +121,39 @@ public class AutoMechanisms {
 
     /** Clears REV Hub manual bulk caches once per loop for fresh, low-latency sensor reads. */
     public void clearBulkCache() {
-        for (LynxModule hub : hubs) {
+        for (LynxModule hub : hubArray) {
             hub.clearBulkCache();
         }
     }
 
-    /** Switches Limelight to pipeline 0 once connected, without blocking init if still booting. */
+    /** Ensures Limelight is on pipeline 0 without ever blocking init or the real-time Follower loop. */
     public void ensureLimelightPipeline() {
-        if (limelight != null && !pipelineConfigured && limelight.isConnected()) {
-            pipelineConfigured = limelight.pipelineSwitch(0);
+        if (limelight == null || pipelineConfigured || shuttingDown || !limelight.isConnected()) {
+            return;
+        }
+        LLResult latest = limelight.getLatestResult();
+        if (latest != null && latest.getTimestamp() > 0.0 && latest.getPipelineIndex() == 0) {
+            pipelineConfigured = true;
+            return;
+        }
+        long nowNs = System.nanoTime();
+        if (nowNs - lastPipelineAttemptNs < PIPELINE_RETRY_NS) {
+            return;
+        }
+        if (pipelineSwitchInFlight.compareAndSet(false, true)) {
+            lastPipelineAttemptNs = nowNs;
+            Thread worker = new Thread(() -> {
+                try {
+                    if (!shuttingDown && limelight.pipelineSwitch(0)) {
+                        pipelineConfigured = true;
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    pipelineSwitchInFlight.set(false);
+                }
+            }, "LimelightPipelineSwitch");
+            worker.setDaemon(true);
+            worker.start();
         }
     }
 
@@ -172,30 +204,38 @@ public class AutoMechanisms {
         transfer.setVelocity(transferVelocity);
     }
 
+    public void transferStop() {
+        if (transferUsingEncoder) {
+            transfer.setVelocity(0);
+        } else {
+            transfer.setPower(0);
+        }
+    }
+
     public Command shooterOn() {
         return instant(() -> shooter.setVelocity(shooterVelocity));
     }
 
     public Command startShooting() {
-        return parallel(
-                instant(() -> intake.setVelocity(intakeVelocity)),
-                instant(this::transferFeed)
-        );
+        return instant(() -> {
+            intake.setVelocity(intakeVelocity);
+            transferFeed();
+        });
     }
 
     public Command stopFeed() {
-        return parallel(
-                instant(() -> intake.setPower(0)),
-                instant(() -> transfer.setPower(0))
-        );
+        return instant(() -> {
+            intake.setVelocity(0);
+            transferStop();
+        });
     }
 
     public Command stopShooting() {
-        return parallel(
-                instant(() -> intake.setPower(0)),
-                instant(() -> transfer.setPower(0)),
-                instant(() -> shooter.setPower(0))
-        );
+        return instant(() -> {
+            intake.setVelocity(0);
+            transferStop();
+            shooter.setVelocity(0);
+        });
     }
 
     public Command intakeOn() {
@@ -252,22 +292,30 @@ public class AutoMechanisms {
         ensureLimelightPipeline();
         try {
             LLResult result = limelight.getLatestResult();
-            if (result != null && result.isValid()) {
-                List<LLResultTypes.FiducialResult> fiducials = result.getFiducialResults();
-                if (fiducials != null && !fiducials.isEmpty()) {
-                    @SuppressWarnings("ReassignedVariable")
-                    int count = 0;
-                    for (LLResultTypes.FiducialResult fiducial : fiducials) {
-                        if (fiducial != null && fiducial.getFiducialId() != -1) {
-                            count++;
-                        }
-                    }
-                    return count;
-                }
+            if (result == cachedLLResult) {
+                return cachedTagCount;
             }
+            int count = countValidFiducials(result);
+            cachedLLResult = result;
+            cachedTagCount = count;
+            return count;
         } catch (Exception ignored) {
+            return 0;
         }
-        return 0;
+    }
+
+    @SuppressWarnings("ReassignedVariable")
+    private static int countValidFiducials(LLResult result) {
+        if (result == null || !result.isValid()) return 0;
+        List<LLResultTypes.FiducialResult> fiducials = result.getFiducialResults();
+        if (fiducials == null || fiducials.isEmpty()) return 0;
+        int count = 0;
+        for (LLResultTypes.FiducialResult fiducial : fiducials) {
+            if (fiducial != null && fiducial.getFiducialId() != -1) {
+                count++;
+            }
+        }
+        return count;
     }
 
     public boolean isGoalUp() {
@@ -275,6 +323,7 @@ public class AutoMechanisms {
     }
 
     public void stopLimelight() {
+        shuttingDown = true;
         if (limelight != null) {
             limelight.stop();
         }
@@ -282,6 +331,7 @@ public class AutoMechanisms {
 
     /** Safely clears Scheduler memory, caches final finite pose, stops motors, and halts Limelight. */
     public void shutdown(Follower follower) {
+        shuttingDown = true;
         Scheduler.reset();
         if (follower != null) {
             cachePose(follower.pose());
@@ -291,8 +341,11 @@ public class AutoMechanisms {
             }
         }
         try {
+            shooter.setVelocity(0);
             shooter.setPower(0);
+            intake.setVelocity(0);
             intake.setPower(0);
+            transferStop();
             transfer.setPower(0);
         } catch (Exception ignored) {
         }

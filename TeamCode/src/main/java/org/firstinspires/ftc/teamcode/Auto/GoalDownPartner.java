@@ -8,8 +8,6 @@ import static com.pedropathing.ivy.commands.Commands.waitUntil;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
-import android.annotation.SuppressLint;
-
 import com.pedropathing.api.Paths;
 import com.pedropathing.api.PoseFactory;
 import com.pedropathing.follower.Follower;
@@ -134,7 +132,6 @@ public class GoalDownPartner extends LinearOpMode {
         );
     }
 
-    @SuppressLint("DefaultLocale")
     @Override
     public void runOpMode() {
         Scheduler.reset();
@@ -156,12 +153,13 @@ public class GoalDownPartner extends LinearOpMode {
 
         telemetry.setMsTransmissionInterval(100);
         ElapsedTime telemetryTimer = new ElapsedTime();
+        Command routine = autoRoutine();
 
         try {
             mech.waitForStartReady(this, follower);
             if (isStopRequested()) return;
 
-            schedule(autoRoutine());
+            schedule(routine);
             telemetryTimer.reset();
 
             //noinspection WhileCanBeDoWhile
@@ -181,7 +179,7 @@ public class GoalDownPartner extends LinearOpMode {
                     }
                     telemetry.addData("Shooter Velocity", mech.getShooterVelocity());
                     telemetry.addData("Limelight Target Valid", mech.isGoalUp());
-                    telemetry.addData("Auto Timer", String.format("%.1fs", autoTimer.seconds()));
+                    telemetry.addData("Auto Timer", "%.1fs", autoTimer.seconds());
 
                     if (follower.currentPath() != null) {
                         telemetry.addData("Current path distance remaining", follower.distanceToEndpoint());

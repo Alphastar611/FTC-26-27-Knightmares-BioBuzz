@@ -37,12 +37,14 @@ public class DriveForward extends LinearOpMode {
         waitForStart();
         if (isStopRequested()) return;
 
-        // Drive forward
-        setPower(0.25);
-        sleep(250); // 0.25 seconds - adjust for distance
-
-        // Stop
-        setPower(0);
+        try {
+            // Drive forward
+            setPower(0.25);
+            sleep(250); // 0.25 seconds - adjust for distance
+        } finally {
+            // Always stop motors even if interrupted mid-sleep
+            setPower(0);
+        }
         requestOpModeStop();
     }
 
