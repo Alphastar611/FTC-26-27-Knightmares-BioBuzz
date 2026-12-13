@@ -14,6 +14,8 @@ public class MainTeleOp extends LinearOpMode {
         RobotHardware Hardware = new RobotHardware();
 
         // Initialize hardware with auto pose handoff enabled
+
+        // This is a test
         Hardware.init(hardwareMap, true);
 
         Localization localization = new Localization(Hardware);
