@@ -19,11 +19,38 @@ apply from: '../build.dependencies.gradle'
 android {
     namespace = 'org.firstinspires.ftc.teamcode'
 
+    buildFeatures {
+        buildConfig = false
+        resValues = false
+        aidl = false
+        shaders = false
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    androidResources {
+        generateLocaleConfig = false
+        // Exclude ~7.7 MB of unused browser DevTools .map source maps to shrink APK & speed up Wi-Fi ADB deploy
+        ignoreAssetsPatterns.add('*.map')
+    }
+
+    installation {
+        timeOutInMs = 60000
+        enableBaselineProfile = false
+    }
+
     buildTypes {
         debug {
             // Faster Java-only FTC debug builds and smaller/quicker Control Hub (64-bit) APK installs
             jniDebuggable = false
             crunchPngs = false
+            pseudoLocalesEnabled = false
+            vcsInfo {
+                include = false
+            }
             ndk {
                 abiFilters.clear()
                 //noinspection ChromeOsAbiSupport
@@ -35,7 +62,20 @@ android {
     packaging {
         jniLibs {
             pickFirsts += ['**/*.so']
+            // Prebuilt FTC/OpenCV .so binaries are already stripped; skip NDK llvm-strip work
+            keepDebugSymbols += ['**/*.so']
             useLegacyPackaging = true
+        }
+        resources {
+            excludes += [
+                    'META-INF/*.kotlin_module',
+                    'META-INF/LICENSE*',
+                    'META-INF/NOTICE*',
+                    'META-INF/AL2.0',
+                    'META-INF/LGPL2.1',
+                    'DebugProbesKt.bin',
+                    'kotlin-tooling-metadata.json'
+            ]
         }
     }
 }

@@ -48,7 +48,7 @@ public class DriveTrain {
             y = rawDeadY;
         }
 
-        applyMercan(y, x, rx);
+        applyWheelPowers(y, x, rx);
     }
 
     public void update(double rawY, double rawX, double rawRX, double headingRadians) {
@@ -69,10 +69,10 @@ public class DriveTrain {
             y = rawDeadY;
         }
 
-        applyMercan(y, x, rx);
+        applyWheelPowers(y, x, rx);
     }
 
-    private void applyMercan(double y, double x, double rx) {
+    private void applyWheelPowers(double y, double x, double rx) {
         double fl = (y - x) - rx;
         double bl = (y + x) - rx;
         double fr = (y + x) + rx;

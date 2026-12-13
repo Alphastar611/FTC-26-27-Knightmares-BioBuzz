@@ -41,6 +41,7 @@ public class AutoMechanisms {
     public final Servo flowerMechanism;
     public final ServoImplEx turret;
     public final Limelight3A limelight;
+    private final boolean limelightRequested;
     private final LynxModule[] hubArray;
 
     public int shooterVelocity;
@@ -101,11 +102,14 @@ public class AutoMechanisms {
         flowerMechanism.setDirection(Servo.Direction.FORWARD);
         flowerMechanism.setPosition(initialFlowerPos);
 
+        this.limelightRequested = useLimelight;
         if (useLimelight) {
-            limelight = hardwareMap.get(Limelight3A.class, "Ethernet Device");
-            limelight.setPollRateHz(50);
-            limelight.start();
-            ensureLimelightPipeline();
+            limelight = hardwareMap.tryGet(Limelight3A.class, "Ethernet Device");
+            if (limelight != null) {
+                limelight.setPollRateHz(50);
+                limelight.start();
+                ensureLimelightPipeline();
+            }
         } else {
             limelight = null;
         }
@@ -182,6 +186,8 @@ public class AutoMechanisms {
                 if (connected) {
                     opMode.telemetry.addData("AprilTags Seen", getValidTagCount());
                 }
+            } else if (limelightRequested) {
+                opMode.telemetry.addData("Limelight", "NOT IN CONFIG (FALLBACK)");
             }
             opMode.telemetry.update();
             opMode.sleep(50);

@@ -1,7 +1,15 @@
 repositories {
     mavenCentral()
-    maven { url = 'https://repo.dairy.foundation/releases/' }
     google() // Needed for androidx
+    maven {
+        url = 'https://repo.dairy.foundation/releases/'
+        content {
+            excludeGroupByRegex 'androidx\\..*'
+            excludeGroupByRegex 'com\\.android\\..*'
+            excludeGroupByRegex 'com\\.google\\..*'
+            excludeGroupByRegex 'org\\.firstinspires\\.ftc.*'
+        }
+    }
 }
 
 dependencies {

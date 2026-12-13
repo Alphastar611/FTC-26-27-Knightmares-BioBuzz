@@ -23,6 +23,9 @@ android {
 
     buildFeatures {
         buildConfig = true
+        resValues = false
+        aidl = false
+        shaders = false
     }
     //noinspection GradleDependency
     compileSdk = 34

@@ -32,7 +32,7 @@ public class Feeder {
     private double lastFlowerPos = Double.NaN;
 
     // Flags to ensure rumble/LED only triggers once per pickup event and restores continuous Blue LED cleanly
-    private boolean wasInking = false;
+    private boolean intakeActive = false;
     private boolean hasTriggeredFeedback = false;
     private boolean pickupLedActive = false;
 
@@ -98,8 +98,8 @@ public class Feeder {
 
         // --- CURRENT MONITORING & CONTROLLER FEEDBACK (throttled + inrush-blanked) ---
         if (intakePower > 0.1) {
-            if (!wasInking) {
-                wasInking = true;
+            if (!intakeActive) {
+                intakeActive = true;
                 intakeSpinupTimer.reset();
                 currentCheckTimer.reset();
             } else if (!hasTriggeredFeedback
@@ -120,7 +120,7 @@ public class Feeder {
                 }
             }
         } else {
-            wasInking = false;
+            intakeActive = false;
             if (intakePower <= 0.0) {
                 // Reset the trigger flag once the intake stops or reverses
                 hasTriggeredFeedback = false;

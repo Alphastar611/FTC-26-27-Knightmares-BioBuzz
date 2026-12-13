@@ -29,7 +29,7 @@ public class TurretShooter {
     private static final double POS_MAX_WALL_DIST = FIELD_HALF_WIDTH - BASE_GOAL_Y;
     private static final double NEG_MAX_WALL_DIST = FIELD_HALF_WIDTH + BASE_GOAL_Y;
     private static final double INV_SERVO_MAX_RANGE = 1.0 / SERVO_MAX_RANGE;
-    private static final double DEADLINE_MIDPOINT = (SERVO_MAX_RANGE + 360.0) * 0.5;
+    private static final double TRAVEL_GAP_MIDPOINT = (SERVO_MAX_RANGE + 360.0) * 0.5;
 
     private final RobotHardware hw;
 
@@ -121,7 +121,7 @@ public class TurretShooter {
 
             double normalized = inRange
                     ? adjustedTurret
-                    : (adjustedTurret >= DEADLINE_MIDPOINT ? 0 : SERVO_MAX_RANGE);
+                    : (adjustedTurret >= TRAVEL_GAP_MIDPOINT ? 0 : SERVO_MAX_RANGE);
 
             targetTicks = clamp(normalized * INV_SERVO_MAX_RANGE, 0.0, 1.0);
 

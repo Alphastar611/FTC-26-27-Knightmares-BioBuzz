@@ -47,6 +47,10 @@ public class Localization {
     // Reads whatever position is currently on the Pinpoint (set by RobotHardware init)
     public Localization(RobotHardware hw) {
         this.Hardware = hw;
+        if (Hardware.Pinpoint == null) {
+            status = GoBildaPinpointDriver.DeviceStatus.NOT_READY;
+            return;
+        }
         try {
             Hardware.Pinpoint.update();
             status = Hardware.Pinpoint.getDeviceStatus();
@@ -71,7 +75,6 @@ public class Localization {
     // Manual re-localization trigger (recalibrates IMU and cleanly snaps back to DEFAULT constants)
     public void resetPose() {
         PoseStorage.reset();
-        Hardware.Pinpoint.resetPosAndIMU();
         x = DEFAULT_START_X;
         y = DEFAULT_START_Y;
         yaw = DEFAULT_START_HEADING;
@@ -79,8 +82,15 @@ public class Localization {
         cosYaw = DEFAULT_COS_YAW;
         sinYaw = DEFAULT_SIN_YAW;
         velX = velY = headingVel = 0;
-        resetTimer.reset();
-        resetPending = true;
+        if (Hardware.Pinpoint != null) {
+            try {
+                Hardware.Pinpoint.resetPosAndIMU();
+                resetTimer.reset();
+                resetPending = true;
+            } catch (Exception ignored) {
+                pinpointOK = false;
+            }
+        }
     }
 
     public boolean isStationary() {
@@ -88,6 +98,11 @@ public class Localization {
     }
 
     public void update() {
+        if (Hardware.Pinpoint == null) {
+            pinpointOK = false;
+            velX = velY = headingVel = 0;
+            return;
+        }
         try {
             Hardware.Pinpoint.update();
             status = Hardware.Pinpoint.getDeviceStatus();
