@@ -57,6 +57,12 @@ android {
                 abiFilters += "arm64-v8a"
             }
         }
+        release {
+            crunchPngs = false
+            vcsInfo {
+                include = false
+            }
+        }
     }
 
     packaging {
@@ -83,3 +89,12 @@ android {
 dependencies {
     implementation project(':FtcRobotController')
 }
+
+// Skip generating unused unitTest and androidTest APKs during IDE Make Project (Ctrl+F9)
+androidComponents {
+    beforeVariants(selector().all()) { variantBuilder ->
+        variantBuilder.enableAndroidTest = false
+        variantBuilder.enableUnitTest = false
+    }
+}
+

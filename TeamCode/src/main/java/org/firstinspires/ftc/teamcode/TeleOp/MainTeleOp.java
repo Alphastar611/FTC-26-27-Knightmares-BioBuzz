@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.TeleOp;
 
+import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Gamepad;
@@ -34,12 +35,14 @@ public class MainTeleOp extends LinearOpMode {
         //noinspection WhileCanBeDoWhile
         while (!isStarted() && !isStopRequested()) {
             localization.update();
-            telemetry.addData("Handoff Status", PoseStorage.hasAutoPose ? "Auto Pose Loaded!" : "No Auto Run (Using Defaults)");
-            if (PoseStorage.hasAutoPose && PoseStorage.currentPose != null) {
+            Pose cachedAutoPose = PoseStorage.currentPose;
+            boolean hasAutoPose = PoseStorage.hasAutoPose && cachedAutoPose != null;
+            telemetry.addData("Handoff Status", hasAutoPose ? "Auto Pose Loaded!" : "No Auto Run (Using Defaults)");
+            if (hasAutoPose) {
                 telemetry.addData("Cached Auto Pose", "(%.1f, %.1f) @ %.1f°",
-                        PoseStorage.currentPose.x(),
-                        PoseStorage.currentPose.y(),
-                        Math.toDegrees(PoseStorage.currentPose.heading()));
+                        cachedAutoPose.x(),
+                        cachedAutoPose.y(),
+                        Math.toDegrees(cachedAutoPose.heading()));
             }
             telemetry.addData("Current Pinpoint Pose", "(%.1f, %.1f) @ %.1f°", localization.x, localization.y, localization.yaw);
             telemetry.addData("Pinpoint Status", localization.status);
@@ -107,12 +110,12 @@ public class MainTeleOp extends LinearOpMode {
                     gamepad1.rumble(150);
                 }
 
-                // Feeder update (passes gamepad1 for current monitoring, rumble, and LED feedback)
+                // Feeder update (blocks feeding if turret is out of range or shooter is toggled OFF)
                 feeder.update(
                         gamepad1.right_trigger,
                         gamepad1.left_trigger,
                         gamepad1.right_bumper,
-                        turretShooter.turretInRange,
+                        turretShooter.isReadyToFeed(),
                         gamepad1,
                         !operatorSignaling
                 );
@@ -141,6 +144,7 @@ public class MainTeleOp extends LinearOpMode {
                 }
             }
         } finally {
+            PoseStorage.reset();
             Hardware.stopAll();
             gamepad1.stopRumble();
         }

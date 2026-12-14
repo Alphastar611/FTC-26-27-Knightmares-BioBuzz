@@ -61,6 +61,10 @@ public class TurretShooter {
     public void adjustHeading(int delta) { headingOffset += delta; }
     public void adjustVelocity(int delta) { velocityOffset += delta; }
 
+    public boolean isReadyToFeed() {
+        return shooterOn && turretInRange;
+    }
+
     public double getCommandedVelocity() {
         return shooterOn ? smoothedTargetVel : 0;
     }
@@ -138,6 +142,9 @@ public class TurretShooter {
         }
 
         if (shooterOn) {
+            if (lastShooterOff || Double.isNaN(lastShooterVel)) {
+                smoothedTargetVel = clamp(hw.Shooter.getVelocity(), 0.0, MAX_SHOOTER_VEL);
+            }
             double rawCmdVel = clamp(targetVel + velocityOffset, 0, MAX_SHOOTER_VEL);
             double maxDelta = MAX_ACCEL_PER_SEC * dt;
             smoothedTargetVel += clamp(rawCmdVel - smoothedTargetVel, -maxDelta, maxDelta);

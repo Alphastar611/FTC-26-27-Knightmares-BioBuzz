@@ -47,3 +47,12 @@ android {
 }
 
 apply from: '../build.dependencies.gradle'
+
+// Skip generating unused unitTest and androidTest variants to speed up IDE Sync & Make Project
+androidComponents {
+    beforeVariants(selector().all()) { variantBuilder ->
+        variantBuilder.enableAndroidTest = false
+        variantBuilder.enableUnitTest = false
+    }
+}
+

@@ -281,9 +281,10 @@ public class ShooterPIDFTuner extends LinearOpMode {
                 // --- 4. FEEDER, INTAKE, FLOWER, & OPTIONAL DRIVE ---
                 double rt = gamepad1.right_trigger;
                 double lt = gamepad1.left_trigger;
-                if (!isFeeding && rt > 0.15) {
+                boolean canFeed = shooterOn && targetVel > 0;
+                if (!isFeeding && rt > 0.15 && canFeed) {
                     isFeeding = true;
-                } else if (isFeeding && rt < 0.05) {
+                } else if (isFeeding && (rt < 0.05 || !canFeed)) {
                     isFeeding = false;
                 }
 
