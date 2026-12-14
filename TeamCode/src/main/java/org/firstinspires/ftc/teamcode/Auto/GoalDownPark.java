@@ -19,9 +19,14 @@ import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
-
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
+/**
+ * Autonomous for when the goal starts tipped DOWN:
+ *  1. Spins up the shooter and watches for the goal AprilTag via Limelight (up to 25s).
+ *  2. If the goal tips up in time, fires the preloaded element; otherwise skips shooting.
+ *  3. Drives to the park zone before the 30s Autonomous period ends.
+ */
 @Autonomous(name = "GoalDownPark", group = "Goal Down")
 public class GoalDownPark extends LinearOpMode {
 
@@ -32,11 +37,13 @@ public class GoalDownPark extends LinearOpMode {
     private AutoMechanisms mech;
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
+    // --- Field Waypoints (PedroPathing [0..144"] coordinates, degrees) ---
     private final Pose start = poseFactory.of(58.3255, 134.2946, 270);
     private final Pose parkBuffer = poseFactory.of(58.9942, 114.9753, -180);
     private final Pose parkBufferHeading = poseFactory.of(58.9942, 114.9753, 270);
     private final Pose park = poseFactory.of(10.2807, 118.5632, 270);
 
+    // --- Path Definitions ---
     public Path emergencyParkBuffer() {
         return Paths.line(start, parkBuffer).constant(parkBufferHeading);
     }
@@ -45,6 +52,7 @@ public class GoalDownPark extends LinearOpMode {
         return Paths.line(parkBuffer, park).constant(park);
     }
 
+    // --- Autonomous Command Sequence ---
     public Command autoRoutine() {
         return sequential(
                 instant(() -> {
@@ -52,7 +60,7 @@ public class GoalDownPark extends LinearOpMode {
                     tagDetected = false;
                 }),
 
-                // Step 1: Spin up shooter and wait until tag is seen or 25s timeout
+                // Step 1: Spin up shooter and wait until Limelight sees the goal tag (or 25s timeout)
                 mech.shooterOn(),
                 mech.flowerTo(0.25),
                 waitUntil(() -> {
@@ -63,7 +71,7 @@ public class GoalDownPark extends LinearOpMode {
                     return autoTimer.seconds() >= 25.0;
                 }),
 
-                // Step 2: Shoot preloaded element only if goal tag was detected; otherwise stop immediately
+                // Step 2: Fire preload only if the goal tipped up; otherwise shut shooter down immediately
                 conditional(
                         () -> tagDetected,
                         sequential(
@@ -79,7 +87,7 @@ public class GoalDownPark extends LinearOpMode {
                         )
                 ),
 
-                // Step 3: Park
+                // Step 3: Drive through buffer waypoint into the park zone
                 follow(follower, emergencyParkBuffer()),
                 follow(follower, park())
         );
@@ -92,16 +100,16 @@ public class GoalDownPark extends LinearOpMode {
         follower.setPose(start);
         follower.update();
 
-        // Instantly cache start pose on init
+        // Save initial pose immediately so TeleOp handoff works even on an early stop
         AutoMechanisms.cachePose(follower.pose());
 
         mech = new AutoMechanisms(
                 hardwareMap,
-                100, 15,
-                1460, 2400, 2800,
-                0.025, 0.35, 0.025,
-                0.52,
-                true
+                100, 15,            // Shooter kP, kF
+                1460, 2400, 2800,   // Shooter, Intake, Transfer velocities (ticks/sec)
+                0.025, 0.35, 0.025, // Flower UP, DOWN, initial positions
+                0.52,               // Initial Turret position
+                true                // Enable Limelight
         );
 
         telemetry.setMsTransmissionInterval(100);
@@ -110,7 +118,9 @@ public class GoalDownPark extends LinearOpMode {
 
         try {
             mech.waitForStartReady(this, follower);
-            if (isStopRequested()) return;
+            if (isStopRequested()) {
+                return;
+            }
 
             schedule(routine);
             telemetryTimer.reset();

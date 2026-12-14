@@ -6,14 +6,16 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import java.util.List;
 
-// Kid-friendly TeleOp: strictly robot-centric half-power drive, intake, and constant 1500 ticks/s shooting.
-// No turret, no flower mechanism, and no Pinpoint dependency.
+// Kid-friendly outreach/demo TeleOp: strictly robot-centric half-power driving,
+// simple intake/outtake, and constant 1500 ticks/sec shooting.
+// Does not move the turret or flower servo and does not require Pinpoint odometry.
 //
 // Gamepad 1 Controls:
-//  - Left / Right Stick : Robot-centric drive (50% max power)
+//  - Left / Right Stick : Robot-centric drive (limited to 50% max power)
 //  - Left Trigger       : Intake
-//  - Right Trigger      : Shoot (feeds into constant 1500 ticks/s shooter)
+//  - Right Trigger      : Shoot (feeds into constant 1500 ticks/sec flywheel)
 //  - Right Bumper       : Outtake (reverse intake)
 @TeleOp(name = "Kid TeleOp", group = "TeleOp")
 public class KidTeleOp extends LinearOpMode {
@@ -27,11 +29,13 @@ public class KidTeleOp extends LinearOpMode {
     @Override
     @SuppressWarnings("ReassignedVariable")
     public void runOpMode() {
-        LynxModule[] hubs = hardwareMap.getAll(LynxModule.class).toArray(new LynxModule[0]);
+        // Enable manual sensor bulk caching on all REV Hubs
+        List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);
         for (LynxModule hub : hubs) {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
 
+        // Map drive and shooting motors
         DcMotor fl = hardwareMap.get(DcMotor.class, "FL");
         DcMotor bl = hardwareMap.get(DcMotor.class, "BL");
         DcMotor fr = hardwareMap.get(DcMotor.class, "FR");
@@ -40,7 +44,7 @@ public class KidTeleOp extends LinearOpMode {
         DcMotorEx intake = hardwareMap.get(DcMotorEx.class, "Intake");
         DcMotorEx transfer = hardwareMap.get(DcMotorEx.class, "Transfer");
 
-        // Configure Drivetrain (matches RobotHardware directions)
+        // Configure drivetrain directions & coasting (matches RobotHardware)
         fr.setDirection(DcMotor.Direction.REVERSE);
         br.setDirection(DcMotor.Direction.REVERSE);
         fl.setDirection(DcMotor.Direction.FORWARD);
@@ -54,7 +58,7 @@ public class KidTeleOp extends LinearOpMode {
         shooter.setDirection(DcMotor.Direction.REVERSE);
         shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        shooter.setVelocityPIDFCoefficients(RobotHardware.SHOOTER_KP, 0, 0, RobotHardware.SHOOTER_KF);
+        shooter.setVelocityPIDFCoefficients(RobotHardware.SHOOTER_KP, 0.0, 0.0, RobotHardware.SHOOTER_KF);
         shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
 
         intake.setDirection(DcMotor.Direction.REVERSE);
@@ -64,9 +68,10 @@ public class KidTeleOp extends LinearOpMode {
         transfer.setDirection(DcMotor.Direction.FORWARD);
         transfer.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         transfer.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        transfer.setVelocityPIDFCoefficients(30, 0, 0, 14);
+        transfer.setVelocityPIDFCoefficients(RobotHardware.TRANSFER_KP, 0.0, 0.0, RobotHardware.TRANSFER_KF);
         transfer.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
+        // Track last sent commands so we only write to the REV Hub when values change
         double[] lastDrive = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
         boolean isFeeding = false;
         boolean transferUsingEncoder = false;
@@ -81,9 +86,11 @@ public class KidTeleOp extends LinearOpMode {
         telemetry.update();
 
         waitForStart();
-        if (isStopRequested()) return;
+        if (isStopRequested()) {
+            return;
+        }
 
-        // Constant shooter velocity while running
+        // Spin up the shooter flywheel to a constant demo speed once Play is pressed
         shooter.setVelocity(SHOOTER_VEL);
 
         ElapsedTime telemetryTimer = new ElapsedTime();
@@ -97,32 +104,36 @@ public class KidTeleOp extends LinearOpMode {
                 }
 
                 // 1. Half-Power Robot-Centric Mecanum Drive
-                double y = deadband(gamepad1.left_stick_y);
-                double x = deadband(gamepad1.left_stick_x);
-                double rx = deadband(gamepad1.right_stick_x);
+                double y = applyDeadband(gamepad1.left_stick_y);
+                double x = applyDeadband(gamepad1.left_stick_x);
+                double rx = applyDeadband(gamepad1.right_stick_x);
 
                 double pFl = (y - x) - rx;
                 double pBl = (y + x) - rx;
                 double pFr = (y + x) + rx;
                 double pBr = (y - x) + rx;
-                double max = Math.max(1.0, Math.max(
-                        Math.max(Math.abs(pFl), Math.abs(pBl)),
-                        Math.max(Math.abs(pFr), Math.abs(pBr))));
 
-                setDriveMotor(fl, 0, (pFl / max) * DRIVE_POWER_SCALE, lastDrive);
-                setDriveMotor(bl, 1, (pBl / max) * DRIVE_POWER_SCALE, lastDrive);
-                setDriveMotor(fr, 2, (pFr / max) * DRIVE_POWER_SCALE, lastDrive);
-                setDriveMotor(br, 3, (pBr / max) * DRIVE_POWER_SCALE, lastDrive);
+                double maxLeft = Math.max(Math.abs(pFl), Math.abs(pBl));
+                double maxRight = Math.max(Math.abs(pFr), Math.abs(pBr));
+                double largestPower = Math.max(1.0, Math.max(maxLeft, maxRight));
+
+                setDriveMotor(fl, 0, (pFl / largestPower) * DRIVE_POWER_SCALE, lastDrive);
+                setDriveMotor(bl, 1, (pBl / largestPower) * DRIVE_POWER_SCALE, lastDrive);
+                setDriveMotor(fr, 2, (pFr / largestPower) * DRIVE_POWER_SCALE, lastDrive);
+                setDriveMotor(br, 3, (pBr / largestPower) * DRIVE_POWER_SCALE, lastDrive);
 
                 // 2. Shoot & Intake Controls
-                double rt = gamepad1.right_trigger;
-                double lt = gamepad1.left_trigger;
-                if (!isFeeding && rt > 0.15) {
+                double rightTrigger = gamepad1.right_trigger;
+                double leftTrigger = gamepad1.left_trigger;
+
+                // Trigger hysteresis prevents rapid mode toggling if the trigger is held lightly
+                if (!isFeeding && rightTrigger > 0.15) {
                     isFeeding = true;
-                } else if (isFeeding && rt < 0.05) {
+                } else if (isFeeding && rightTrigger < 0.05) {
                     isFeeding = false;
                 }
 
+                // Feed elements forward into the flywheel when shooting; hold back gently otherwise
                 if (isFeeding) {
                     if (!transferUsingEncoder) {
                         transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
@@ -143,27 +154,32 @@ public class KidTeleOp extends LinearOpMode {
                     }
                 }
 
-                double intakePower = isFeeding ? 1.0
-                        : gamepad1.right_bumper ? -1.0
-                        : (lt < STICK_DEADBAND ? 0.0 : lt);
+                // Determine intake motor power from shooting state, outtake bumper, or intake trigger
+                double intakePower;
+                if (isFeeding) {
+                    intakePower = 1.0;
+                } else if (gamepad1.right_bumper) {
+                    intakePower = -1.0;
+                } else {
+                    intakePower = (leftTrigger < STICK_DEADBAND) ? 0.0 : leftTrigger;
+                }
+
                 if (Double.isNaN(lastIntakePower) || Math.abs(intakePower - lastIntakePower) > 0.001) {
                     intake.setPower(intakePower);
                     lastIntakePower = intakePower;
                 }
 
-                // 3. Telemetry (250ms interval)
+                // 3. Throttled Telemetry (every 250ms)
                 if (telemetryTimer.milliseconds() >= 250) {
                     telemetry.addData("Mode", "Kid TeleOp (50%% Drive)");
                     telemetry.addData("Shooter Vel", "%.0f / %.0f ticks/s", shooter.getVelocity(), SHOOTER_VEL);
-                    telemetry.addData("Action", isFeeding ? "SHOOTING"
-                            : intakePower > 0.0 ? "INTAKING"
-                            : intakePower < 0.0 ? "OUTTAKING"
-                            : "IDLE");
+                    telemetry.addData("Action", describeAction(isFeeding, intakePower));
                     telemetry.update();
                     telemetryTimer.reset();
                 }
             }
         } finally {
+            // Safely stop all motors (velocity PID motors use setVelocity(0) first)
             shooter.setVelocity(0.0);
             shooter.setPower(0.0);
             intake.setPower(0.0);
@@ -178,6 +194,19 @@ public class KidTeleOp extends LinearOpMode {
         }
     }
 
+    private static String describeAction(boolean isFeeding, double intakePower) {
+        if (isFeeding) {
+            return "SHOOTING";
+        }
+        if (intakePower > 0.0) {
+            return "INTAKING";
+        }
+        if (intakePower < 0.0) {
+            return "OUTTAKING";
+        }
+        return "IDLE";
+    }
+
     private static void setDriveMotor(DcMotor motor, int idx, double power, double[] lastDrive) {
         if (Double.isNaN(lastDrive[idx])
                 || Math.abs(power - lastDrive[idx]) > 0.005
@@ -187,7 +216,7 @@ public class KidTeleOp extends LinearOpMode {
         }
     }
 
-    private static double deadband(double val) {
-        return Math.abs(val) < STICK_DEADBAND ? 0.0 : val;
+    private static double applyDeadband(double value) {
+        return (Math.abs(value) < STICK_DEADBAND) ? 0.0 : value;
     }
 }

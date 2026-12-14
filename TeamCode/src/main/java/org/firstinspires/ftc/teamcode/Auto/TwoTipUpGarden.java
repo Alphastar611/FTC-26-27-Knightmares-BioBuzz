@@ -20,9 +20,16 @@ import com.pedropathing.paths.interpolator.Interpolator;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
-
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
+/**
+ * Multi-cycle Goal-Up Autonomous ("TwoTipUpGarden") with Limelight goal-state branching:
+ *  1. Scores the preloaded element, then collects from the garden.
+ *  2. Drives to the check-goal pose and scans with Limelight (up to 1.0s):
+ *     - If goal AprilTag is visible: scores right away at the near goal, then collects Flower 1.
+ *     - If goal is down: crosses to the opposite goal (score2) to score, then collects Flower 1.
+ *  3. Merges both branches to score Flower 1 (score3), collect & score Flower 2 (shoot4), and park.
+ */
 @Autonomous(name = "TwoTipUpGarden", group = "Goal Up")
 public class TwoTipUpGarden extends LinearOpMode {
 
@@ -32,9 +39,10 @@ public class TwoTipUpGarden extends LinearOpMode {
     private AutoMechanisms mech;
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
-    // Flag to track whether the extra check shot & flower detour should run
+    // Latched true if the Limelight detects the near goal AprilTag during the 1.0s check
     private boolean shouldExtraShoot = false;
 
+    // --- Field Waypoints (PedroPathing [0..144"] coordinates, degrees) ---
     private final Pose start = poseFactory.of(53.8534, 8.3578, 90);
     private final Pose shootPreload = poseFactory.of(34, 12, 65);
     private final Pose gardenBufferStart = poseFactory.of(34, 12, 65);
@@ -63,6 +71,7 @@ public class TwoTipUpGarden extends LinearOpMode {
     private final Pose parkStart = poseFactory.of(34, 130, 300);
     private final Pose park = poseFactory.of(12, 120, 270);
 
+    // --- Path Definitions ---
     public Path shootPreload() {
         return Paths.line(start, shootPreload).linear(start, shootPreload);
     }
@@ -80,7 +89,12 @@ public class TwoTipUpGarden extends LinearOpMode {
     }
 
     public Path score2() {
-        return Paths.curve(gardenCollect, score2Control1, score2).heading(Interpolator.piecewise().until(0.5, Interpolator.constant(score2Segment1Heading)).until(1, Interpolator.linear(score2Segment2Start, score2Segment2End)));
+        // Hold 270° through the first half of the cross-field curve, then rotate smoothly to 300°
+        return Paths.curve(gardenCollect, score2Control1, score2).heading(
+                Interpolator.piecewise()
+                        .until(0.5, Interpolator.constant(score2Segment1Heading))
+                        .until(1, Interpolator.linear(score2Segment2Start, score2Segment2End))
+        );
     }
 
     public Path flower1Buffer() {
@@ -92,7 +106,13 @@ public class TwoTipUpGarden extends LinearOpMode {
     }
 
     public Path score3() {
-        return Paths.curve(flower1Collect, score3Control1, score3).heading(Interpolator.piecewise().until(0.125, Interpolator.linear(score3Segment1Start, score3Segment1End)).until(0.75, Interpolator.tangent.reverse()).until(1, Interpolator.linear(score3Segment3Start, score3Segment3End)));
+        // Three-stage heading profile while curving from Flower 1 to the far goal
+        return Paths.curve(flower1Collect, score3Control1, score3).heading(
+                Interpolator.piecewise()
+                        .until(0.125, Interpolator.linear(score3Segment1Start, score3Segment1End))
+                        .until(0.75, Interpolator.tangent.reverse())
+                        .until(1, Interpolator.linear(score3Segment3Start, score3Segment3End))
+        );
     }
 
     public Path flower2Buffer() {
@@ -111,6 +131,7 @@ public class TwoTipUpGarden extends LinearOpMode {
         return Paths.line(parkStart, park).linear(parkStart, park);
     }
 
+    /** Shared sub-sequence to approach and collect from Flower 1 at the end of either branch. */
     private Command collectFlower1() {
         return sequential(
                 follow(follower, flower1Buffer()),
@@ -123,8 +144,9 @@ public class TwoTipUpGarden extends LinearOpMode {
         );
     }
 
-    // Autonomous routine with proper conditional branching and merging
+    // --- Autonomous Command Sequence ---
     public Command autoRoutine() {
+        // Branch A (Near goal is UP): Shoot immediately here, then go collect Flower 1
         Command extraShootAndDetourBranch = sequential(
                 mech.flowerUp(),
                 mech.waitForShooterReady(0.8),
@@ -134,6 +156,7 @@ public class TwoTipUpGarden extends LinearOpMode {
                 collectFlower1()
         );
 
+        // Branch B (Near goal is DOWN): Drive across to the far goal (score2) to shoot, then collect Flower 1
         Command score2AndStandardBranch = sequential(
                 mech.flowerTo(0.3),
                 follow(follower, score2()),
@@ -142,7 +165,7 @@ public class TwoTipUpGarden extends LinearOpMode {
         );
 
         return sequential(
-                // Shoot Pre-Load
+                // 1. Score preloaded element
                 mech.shooterOn(),
                 follow(follower, shootPreload()),
                 mech.waitForShooterReady(0.8),
@@ -150,22 +173,18 @@ public class TwoTipUpGarden extends LinearOpMode {
                 waitMs(1500),
                 mech.stopShooting(),
 
-                // Drive to garden
+                // 2. Drive to the garden and collect elements
                 follow(follower, gardenBuffer()),
                 instant(() -> mech.intakeVelocity = 2400),
                 mech.intakeOn(),
-
-                // Grab from garden
                 mech.followWithTimeout(follower, gardenCollect(), 1.0),
                 waitMs(250),
                 instant(() -> mech.shooterVelocity = 1500),
                 mech.shooterOn(),
 
-                // Drive to check goal position
+                // 3. Drive to goal-check pose and scan Limelight for up to 1.0s
                 mech.flowerTo(0.3),
                 follow(follower, checkGoal()),
-
-                // 1. Scan up to 1 second & latch Limelight detection immediately to save time and avoid flicker misses
                 instant(() -> {
                     scanTimer.reset();
                     shouldExtraShoot = false;
@@ -178,30 +197,28 @@ public class TwoTipUpGarden extends LinearOpMode {
                     return scanTimer.seconds() >= 1.0;
                 }),
 
-                // 2. Branch cleanly without running commands from the skipped branch
+                // 4. Execute either the near-goal shot or cross-field shot, both ending at Flower 1
                 conditional(() -> shouldExtraShoot, extraShootAndDetourBranch, score2AndStandardBranch),
 
-                // === MERGED PATH FROM SCORE 3 ONWARDS ===
+                // --- Merged Sequence from Score 3 Onward ---
 
-                // Score for the third time
+                // 5. Score Flower 1 element (3rd scoring cycle)
                 instant(() -> mech.shooterVelocity = 1480),
                 mech.shooterOn(),
                 follow(follower, score3()),
                 mech.flowerUp(),
                 mech.executeShotSequence(),
 
-                // Drive to the second flower
+                // 6. Drive to Flower 2 and collect
                 follow(follower, flower2Buffer()),
                 mech.flowerDown(),
                 waitMs(250),
                 mech.intakeOn(),
-
-                // Grab out of the second flower
                 mech.followWithTimeout(follower, flower2Collect(), 0.5),
                 waitMs(1500),
                 mech.shooterOn(),
 
-                // Score for the fourth time
+                // 7. Score Flower 2 element (4th scoring cycle)
                 follow(follower, shoot4()),
                 mech.waitForShooterReady(0.8),
                 waitMs(500),
@@ -210,7 +227,7 @@ public class TwoTipUpGarden extends LinearOpMode {
                 waitMs(1000),
                 mech.stopShooting(),
 
-                // Park
+                // 8. Park
                 follow(follower, park())
         );
     }
@@ -222,16 +239,16 @@ public class TwoTipUpGarden extends LinearOpMode {
         follower.setPose(start);
         follower.update();
 
-        // Instantly cache start pose on init
+        // Save initial pose immediately so TeleOp handoff works even on an early stop
         AutoMechanisms.cachePose(follower.pose());
 
         mech = new AutoMechanisms(
                 hardwareMap,
-                50, 15,
-                1500, 1600, 2000,
-                0.025, 0.6, 0.0,
-                0.52,
-                true
+                50, 15,            // Shooter kP, kF
+                1500, 1600, 2000,  // Shooter, Intake, Transfer velocities (ticks/sec)
+                0.025, 0.6, 0.0,   // Flower UP, DOWN, initial positions
+                0.52,              // Initial Turret position
+                true               // Enable Limelight
         );
 
         telemetry.setMsTransmissionInterval(100);
@@ -240,7 +257,9 @@ public class TwoTipUpGarden extends LinearOpMode {
 
         try {
             mech.waitForStartReady(this, follower);
-            if (isStopRequested()) return;
+            if (isStopRequested()) {
+                return;
+            }
 
             schedule(routine);
             telemetryTimer.reset();

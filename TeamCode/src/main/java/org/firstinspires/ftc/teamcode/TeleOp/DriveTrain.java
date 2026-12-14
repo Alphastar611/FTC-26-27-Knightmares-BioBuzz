@@ -2,21 +2,29 @@ package org.firstinspires.ftc.teamcode.TeleOp;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
 
+/**
+ * Mecanum drivetrain controller supporting both Robot-Centric and Field-Centric driving.
+ * <p>
+ * In Robot-Centric mode (default), pushing the stick forward drives in the direction the
+ * robot is currently facing. In Field-Centric mode, pushing the stick forward always drives
+ * downfield away from the driver wall regardless of robot rotation.
+ */
 public class DriveTrain {
 
+    // Ignore tiny thumbstick drift near the center position
     public static final double STICK_DEADBAND = 0.05;
+
+    // At the default start heading (-90°), the robot faces downfield away from the driver
     public static final double FIELD_FORWARD_OFFSET_DEG = -90.0;
     private static final double FIELD_FORWARD_OFFSET_RAD = Math.toRadians(FIELD_FORWARD_OFFSET_DEG);
-    private static final double COS_FORWARD_OFFSET = Math.cos(FIELD_FORWARD_OFFSET_RAD);
-    private static final double SIN_FORWARD_OFFSET = Math.sin(FIELD_FORWARD_OFFSET_RAD);
 
-    private final RobotHardware Hardware;
-    private final double[] lastDrive = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+    private final RobotHardware hardware;
+    private final double[] lastWheelPowers = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
 
     private boolean fieldCentric = false;
 
-    public DriveTrain(RobotHardware Hardware) {
-        this.Hardware = Hardware;
+    public DriveTrain(RobotHardware hardware) {
+        this.hardware = hardware;
     }
 
     public void setFieldCentric(boolean enabled) {
@@ -27,72 +35,74 @@ public class DriveTrain {
         return fieldCentric;
     }
 
+    /** Updates drivetrain in robot-centric mode (heading = 0). */
     public void update(double rawY, double rawX, double rawRX) {
         update(rawY, rawX, rawRX, 0.0);
     }
 
+    /** Updates drivetrain using the current heading from Localization. */
     public void update(double rawY, double rawX, double rawRX, Localization loc) {
-        double rawDeadY = deadband(rawY);
-        double rawDeadX = deadband(rawX);
-        double rx = deadband(rawRX);
-
-        double x;
-        double y;
-        if (fieldCentric && (rawDeadX != 0.0 || rawDeadY != 0.0)) {
-            double cosA = loc.cosYaw * COS_FORWARD_OFFSET + loc.sinYaw * SIN_FORWARD_OFFSET;
-            double sinA = loc.sinYaw * COS_FORWARD_OFFSET - loc.cosYaw * SIN_FORWARD_OFFSET;
-            x = rawDeadX * cosA - rawDeadY * sinA;
-            y = rawDeadX * sinA + rawDeadY * cosA;
-        } else {
-            x = rawDeadX;
-            y = rawDeadY;
-        }
-
-        applyWheelPowers(y, x, rx);
+        update(rawY, rawX, rawRX, Math.toRadians(loc.yaw));
     }
 
+    /**
+     * Computes and applies mecanum wheel powers from gamepad stick inputs.
+     *
+     * @param rawY           Left stick Y (note: FTC gamepads report negative values when pushed up)
+     * @param rawX           Left stick X (strafe left/right)
+     * @param rawRX          Right stick X (rotate counter-clockwise/clockwise)
+     * @param headingRadians Current robot field heading in radians
+     */
     public void update(double rawY, double rawX, double rawRX, double headingRadians) {
-        double rawDeadY = deadband(rawY);
-        double rawDeadX = deadband(rawX);
-        double rx = deadband(rawRX);
+        double stickY = applyDeadband(rawY);
+        double stickX = applyDeadband(rawX);
+        double turn = applyDeadband(rawRX);
 
-        double x;
-        double y;
-        if (fieldCentric && (rawDeadX != 0.0 || rawDeadY != 0.0)) {
-            double effectiveHeading = headingRadians - FIELD_FORWARD_OFFSET_RAD;
-            double cosA = Math.cos(effectiveHeading);
-            double sinA = Math.sin(effectiveHeading);
-            x = rawDeadX * cosA - rawDeadY * sinA;
-            y = rawDeadX * sinA + rawDeadY * cosA;
+        double driveX;
+        double driveY;
+        if (fieldCentric && (stickX != 0.0 || stickY != 0.0)) {
+            // Rotate the joystick vector by the robot's heading relative to downfield
+            double relativeHeading = headingRadians - FIELD_FORWARD_OFFSET_RAD;
+            double cos = Math.cos(relativeHeading);
+            double sin = Math.sin(relativeHeading);
+
+            driveX = stickX * cos - stickY * sin;
+            driveY = stickX * sin + stickY * cos;
         } else {
-            x = rawDeadX;
-            y = rawDeadY;
+            driveX = stickX;
+            driveY = stickY;
         }
 
-        applyWheelPowers(y, x, rx);
+        applyWheelPowers(driveY, driveX, turn);
     }
 
+    /** Mixes forward/strafe/turn commands into four mecanum wheel powers and normalizes to [-1, 1]. */
     private void applyWheelPowers(double y, double x, double rx) {
+        // Standard mecanum wheel mixing (given negative-forward stick Y and RobotHardware directions)
         double fl = (y - x) - rx;
         double bl = (y + x) - rx;
         double fr = (y + x) + rx;
         double br = (y - x) + rx;
-        double max = Math.max(1.0, Math.max(Math.max(Math.abs(fl), Math.abs(bl)), Math.max(Math.abs(fr), Math.abs(br))));
 
-        setMotor(Hardware.FL, 0, fl / max);
-        setMotor(Hardware.BL, 1, bl / max);
-        setMotor(Hardware.FR, 2, fr / max);
-        setMotor(Hardware.BR, 3, br / max);
+        // If any wheel exceeds 1.0, scale all four wheels proportionally to preserve drive angle
+        double maxLeft = Math.max(Math.abs(fl), Math.abs(bl));
+        double maxRight = Math.max(Math.abs(fr), Math.abs(br));
+        double largestPower = Math.max(1.0, Math.max(maxLeft, maxRight));
+
+        setWheelPower(hardware.FL, 0, fl / largestPower);
+        setWheelPower(hardware.BL, 1, bl / largestPower);
+        setWheelPower(hardware.FR, 2, fr / largestPower);
+        setWheelPower(hardware.BR, 3, br / largestPower);
     }
 
-    private void setMotor(DcMotor motor, int idx, double power) {
-        if (Hardware.needsWrite(power, lastDrive[idx], 0.005, idx)) {
+    private void setWheelPower(DcMotor motor, int wheelIndex, double power) {
+        if (hardware.hasChanged(power, lastWheelPowers[wheelIndex], 0.005)) {
             motor.setPower(power);
-            lastDrive[idx] = power;
+            lastWheelPowers[wheelIndex] = power;
         }
     }
 
-    private double deadband(double val) {
-        return Math.abs(val) < STICK_DEADBAND ? 0 : val;
+    private static double applyDeadband(double value) {
+        return (Math.abs(value) < STICK_DEADBAND) ? 0.0 : value;
     }
 }

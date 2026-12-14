@@ -18,9 +18,16 @@ import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
-
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
+/**
+ * Three-cycle Co-op Autonomous ("ThreeTipUpCoop"):
+ *  1. Drives to shooting position and scores the preloaded element.
+ *  2. Sweeps the garden twice to collect elements and returns to score them.
+ *  3. Checks Limelight for up to 1.0s; fires a bonus clearing shot if the goal tag is seen.
+ *  4. Lowers the flower mechanism, collects from the flower, retracts, and scores a 3rd cycle.
+ *  5. Curves into the park zone.
+ */
 @Autonomous(name = "ThreeTipUpCoop", group = "Autonomous")
 public class ThreeTipUpCoop extends LinearOpMode {
 
@@ -32,7 +39,7 @@ public class ThreeTipUpCoop extends LinearOpMode {
 
     private boolean shouldExtraShoot = false;
 
-    // ===== Poses =====
+    // --- Field Waypoints (PedroPathing [0..144"] coordinates, degrees) ---
     private final Pose start = poseFactory.of(56, 8, 90);
     private final Pose fire = poseFactory.of(34, 12, 65);
     private final Pose gardenStart = poseFactory.of(34, 12, 65);
@@ -57,7 +64,7 @@ public class ThreeTipUpCoop extends LinearOpMode {
     private final Pose park = poseFactory.of(14.298, 95.3352, 90.7328);
     private final Pose parkControl1 = poseFactory.of(14.632, 69.2167, 0);
 
-    // ===== Paths =====
+    // --- Path Definitions ---
     public Path fire() {
         return Paths.line(start, fire).linear(start, fire);
     }
@@ -98,35 +105,32 @@ public class ThreeTipUpCoop extends LinearOpMode {
         return Paths.curve(boom, parkControl1, park).tangent();
     }
 
-    // ===== Main Autonomous Routine =====
+    // --- Autonomous Command Sequence ---
     public Command autoRoutine() {
         return sequential(
-                // 1. Preload - shoot once we reach the end of fire path
+                // 1. Preload: drive to firing spot and shoot
                 mech.shooterOn(),
                 follow(follower, fire()),
                 mech.executeShotSequence(),
 
-                // 2. Garden section - intake the whole time (garden -> garden_2)
+                // 2. Garden collection: run intake continuously across two garden passes
                 instant(() -> mech.intakeVelocity = 2400),
                 mech.intakeOn(),
-
                 follow(follower, garden()),
                 mech.followWithTimeout(follower, collecting(), 1.0),
                 mech.followWithTimeout(follower, gardenBuffer(), 1.0),
                 mech.followWithTimeout(follower, garden_2(), 1.0),
                 waitMs(200),
 
-                // 3. Go to shoot position
+                // 3. Return to shooting position, let chassis settle 1.0s, and score garden elements
                 instant(() -> mech.shooterVelocity = 1520),
                 mech.shooterOn(),
                 mech.flowerTo(0.2),
                 follow(follower, shoot()),
-
-                // Wait ~1000ms after arriving before shooting
                 waitMs(1000),
                 mech.executeShotSequence(),
 
-                // Limelight extra shot check (latches detection inside waitUntil to avoid 1-frame flicker misses)
+                // 4. Scan Limelight up to 1.0s (latches immediately if an AprilTag is seen)
                 instant(() -> {
                     scanTimer.reset();
                     shouldExtraShoot = false;
@@ -150,18 +154,16 @@ public class ThreeTipUpCoop extends LinearOpMode {
                         Command.NOOP
                 ),
 
-                // 4. Flower path
+                // 5. Lower flower mechanism and drive to the flower staging pose
                 mech.flowerDown(),
                 follow(follower, flower()),
                 waitMs(200),
                 mech.intakeOn(),
 
-                // 5. Collect from flower
+                // 6. Collect from the flower, raise flower arm, drive to shooting spot, and score
                 mech.followWithTimeout(follower, collect(), 0.6),
                 waitMs(1200),
                 mech.shooterOn(),
-
-                // 6. Retract flower while driving to boom
                 mech.flowerUp(),
                 follow(follower, boom()),
                 mech.executeShotSequence(),
@@ -182,11 +184,11 @@ public class ThreeTipUpCoop extends LinearOpMode {
 
         mech = new AutoMechanisms(
                 hardwareMap,
-                50, 15,
-                1520, 1000, 2000,
-                0.025, 0.35, 0.0,
-                0.52,
-                true
+                50, 15,            // Shooter kP, kF
+                1520, 1000, 2000,  // Shooter, Intake, Transfer velocities (ticks/sec)
+                0.025, 0.35, 0.0,  // Flower UP, DOWN, initial positions
+                0.52,              // Initial Turret position
+                true               // Enable Limelight
         );
 
         telemetry.setMsTransmissionInterval(100);
@@ -195,7 +197,9 @@ public class ThreeTipUpCoop extends LinearOpMode {
 
         try {
             mech.waitForStartReady(this, follower);
-            if (isStopRequested()) return;
+            if (isStopRequested()) {
+                return;
+            }
 
             schedule(routine);
             telemetryTimer.reset();

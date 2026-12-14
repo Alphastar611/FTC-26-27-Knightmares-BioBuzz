@@ -11,11 +11,11 @@ import com.qualcomm.robotcore.hardware.ServoImplEx;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
-
 import java.util.Iterator;
+import java.util.List;
 
 // Standalone utility OpMode for live tuning of the Shooter velocity PIDF controller.
-// Completely independent of MainTeleOp.
+// Completely independent of MainTeleOp so you can test different kP, kF, and RPMs safely.
 //
 // Gamepad 1 Controls:
 //  - D-Pad Up / Down   : Adjust Target Velocity (+50 / -50 coarse, +10 / -10 fine)
@@ -28,16 +28,16 @@ import java.util.Iterator;
 //  - Right Bumper      : Reverse intake (outtake)
 //  - Left Bumper       : Toggle Flower mechanism UP / DOWN
 //  - Back              : Reset Target Velocity, kP, and kF to defaults
-//  - Left / Right Stick: Optional robot-centric drive to test from different distances
+//  - Left / Right Stick: Optional robot-centric drive to test shots from different distances
 @TeleOp(name = "Shooter PIDF Tuner", group = "Tuning")
 public class ShooterPIDFTuner extends LinearOpMode {
 
-    // Default starting values (matching current RobotHardware defaults)
+    // Default starting values (matching RobotHardware defaults)
     private static final double DEFAULT_TARGET_VEL = 1500.0;
     private static final double DEFAULT_KP = RobotHardware.SHOOTER_KP;
     private static final double DEFAULT_KF = RobotHardware.SHOOTER_KF;
 
-    // Step sizes for Coarse and Fine-tuning modes
+    // Step sizes for Coarse and Fine tuning modes
     private static final double VEL_STEP_COARSE = 50.0;
     private static final double VEL_STEP_FINE = 10.0;
     private static final double KP_STEP_COARSE = 5.0;
@@ -49,7 +49,7 @@ public class ShooterPIDFTuner extends LinearOpMode {
     private static final double AT_SPEED_TOLERANCE = 25.0;
     private static final double SHOT_DROP_THRESHOLD = 60.0;
 
-    // Mechanism constants
+    // Mechanism presets
     private static final double TURRET_CENTER_POS = 0.52;
     private static final double FLOWER_UP_POS = 0.025;
     private static final double FLOWER_DOWN_POS = 0.35;
@@ -60,11 +60,13 @@ public class ShooterPIDFTuner extends LinearOpMode {
     @Override
     @SuppressWarnings("ReassignedVariable")
     public void runOpMode() {
-        LynxModule[] hubs = hardwareMap.getAll(LynxModule.class).toArray(new LynxModule[0]);
+        // Enable manual sensor bulk caching on all REV Hubs
+        List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);
         for (LynxModule hub : hubs) {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
 
+        // Map motors, servos, and battery voltage sensor
         DcMotorEx shooter = hardwareMap.get(DcMotorEx.class, "Shooter");
         DcMotorEx intake = hardwareMap.get(DcMotorEx.class, "Intake");
         DcMotorEx transfer = hardwareMap.get(DcMotorEx.class, "Transfer");
@@ -82,7 +84,7 @@ public class ShooterPIDFTuner extends LinearOpMode {
         shooter.setDirection(DcMotor.Direction.REVERSE);
         shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        shooter.setVelocityPIDFCoefficients(DEFAULT_KP, 0, 0, DEFAULT_KF);
+        shooter.setVelocityPIDFCoefficients(DEFAULT_KP, 0.0, 0.0, DEFAULT_KF);
         shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
 
         intake.setDirection(DcMotor.Direction.REVERSE);
@@ -92,7 +94,7 @@ public class ShooterPIDFTuner extends LinearOpMode {
         transfer.setDirection(DcMotor.Direction.FORWARD);
         transfer.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         transfer.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        transfer.setVelocityPIDFCoefficients(30, 0, 0, 14);
+        transfer.setVelocityPIDFCoefficients(RobotHardware.TRANSFER_KP, 0.0, 0.0, RobotHardware.TRANSFER_KF);
         transfer.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
         // Configure Drivetrain (matches RobotHardware directions)
@@ -113,7 +115,7 @@ public class ShooterPIDFTuner extends LinearOpMode {
         flower.setDirection(Servo.Direction.FORWARD);
         flower.setPosition(FLOWER_UP_POS);
 
-        // Live tunable state
+        // Live tunable parameters
         double targetVel = DEFAULT_TARGET_VEL;
         double kP = DEFAULT_KP;
         double kF = DEFAULT_KF;
@@ -121,7 +123,7 @@ public class ShooterPIDFTuner extends LinearOpMode {
         boolean shooterOn = true;
         boolean flowerDown = false;
 
-        // Hardware write-caching state (only send commands over Lynx bus when values change)
+        // Hardware write-caching state (only send commands over the REV Hub bus when values change)
         boolean pidDirty = true;
         boolean shooterCmdDirty = true;
         boolean isFeeding = false;
@@ -129,9 +131,11 @@ public class ShooterPIDFTuner extends LinearOpMode {
         double lastIntakePower = Double.NaN;
         double lastTransferCmd = Double.NaN;
         double lastFlowerPos = FLOWER_UP_POS;
-        double[] lastDrive = {0.0, 0.0, 0.0, 0.0};
+        double[] lastDrive = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
 
-        // Shot dip & recovery tracking
+        // Shot velocity-dip & recovery-time measurement state:
+        // Once the flywheel reaches target speed, any drop >= 60 ticks/s starts a timer
+        // until the flywheel recovers back within +-25 ticks/s of targetVel.
         ElapsedTime recoveryTimer = new ElapsedTime();
         ElapsedTime telemetryTimer = new ElapsedTime();
         int loopCount = 0;
@@ -153,7 +157,9 @@ public class ShooterPIDFTuner extends LinearOpMode {
         telemetry.update();
 
         waitForStart();
-        if (isStopRequested()) return;
+        if (isStopRequested()) {
+            return;
+        }
 
         telemetryTimer.reset();
 
@@ -190,20 +196,20 @@ public class ShooterPIDFTuner extends LinearOpMode {
                 }
 
                 if (gamepad1.dpadRightWasPressed()) {
-                    kP = round2(Range.clip(kP + kpStep, 0.0, 500.0));
+                    kP = roundToTwoDecimals(Range.clip(kP + kpStep, 0.0, 500.0));
                     pidDirty = true;
                 }
                 if (gamepad1.dpadLeftWasPressed()) {
-                    kP = round2(Range.clip(kP - kpStep, 0.0, 500.0));
+                    kP = roundToTwoDecimals(Range.clip(kP - kpStep, 0.0, 500.0));
                     pidDirty = true;
                 }
 
                 if (gamepad1.yWasPressed()) {
-                    kF = round2(Range.clip(kF + kfStep, 0.0, 100.0));
+                    kF = roundToTwoDecimals(Range.clip(kF + kfStep, 0.0, 100.0));
                     pidDirty = true;
                 }
                 if (gamepad1.aWasPressed()) {
-                    kF = round2(Range.clip(kF - kfStep, 0.0, 100.0));
+                    kF = roundToTwoDecimals(Range.clip(kF - kfStep, 0.0, 100.0));
                     pidDirty = true;
                 }
 
@@ -237,7 +243,7 @@ public class ShooterPIDFTuner extends LinearOpMode {
                 }
 
                 if (shooterCmdDirty) {
-                    if (shooterOn && targetVel > 0) {
+                    if (shooterOn && targetVel > 0.0) {
                         shooter.setVelocity(targetVel);
                     } else {
                         shooter.setVelocity(0.0);
@@ -245,19 +251,21 @@ public class ShooterPIDFTuner extends LinearOpMode {
                     shooterCmdDirty = false;
                 }
 
-                // --- 3. MEASURE SHOOTER VELOCITY & SHOT RECOVERY ---
+                // --- 3. MEASURE SHOOTER VELOCITY, RIPPLE, & SHOT RECOVERY TIME ---
                 double actualVel = shooter.getVelocity();
-                double error = (shooterOn ? targetVel : 0.0) - actualVel;
-                boolean atSpeed = shooterOn && targetVel > 0 && Math.abs(error) <= AT_SPEED_TOLERANCE;
+                double commandedVel = shooterOn ? targetVel : 0.0;
+                double error = commandedVel - actualVel;
+                boolean atSpeed = shooterOn && targetVel > 0.0 && Math.abs(error) <= AT_SPEED_TOLERANCE;
 
                 windowMinVel = Math.min(windowMinVel, actualVel);
                 windowMaxVel = Math.max(windowMaxVel, actualVel);
 
-                if (shooterOn && targetVel > 0) {
+                if (shooterOn && targetVel > 0.0) {
                     if (!measuringRecovery) {
                         if (atSpeed) {
                             wasAtSpeed = true;
                         } else if (wasAtSpeed && (targetVel - actualVel) >= SHOT_DROP_THRESHOLD) {
+                            // A game element just hit the wheel — record peak drop and recovery time
                             measuringRecovery = true;
                             shotMinVel = actualVel;
                             recoveryTimer.reset();
@@ -270,6 +278,7 @@ public class ShooterPIDFTuner extends LinearOpMode {
                             measuringRecovery = false;
                             wasAtSpeed = true;
                         } else if (recoveryTimer.milliseconds() > 3000.0) {
+                            // Timed out (>3s): kF/kP could not reach targetVel within tolerance
                             lastShotDrop = targetVel - shotMinVel;
                             lastRecoveryMs = -1.0;
                             measuringRecovery = false;
@@ -279,12 +288,13 @@ public class ShooterPIDFTuner extends LinearOpMode {
                 }
 
                 // --- 4. FEEDER, INTAKE, FLOWER, & OPTIONAL DRIVE ---
-                double rt = gamepad1.right_trigger;
-                double lt = gamepad1.left_trigger;
-                boolean canFeed = shooterOn && targetVel > 0;
-                if (!isFeeding && rt > 0.15 && canFeed) {
+                double rightTrigger = gamepad1.right_trigger;
+                double leftTrigger = gamepad1.left_trigger;
+                boolean canFeed = shooterOn && targetVel > 0.0;
+
+                if (!isFeeding && rightTrigger > 0.15 && canFeed) {
                     isFeeding = true;
-                } else if (isFeeding && (rt < 0.05 || !canFeed)) {
+                } else if (isFeeding && (rightTrigger < 0.05 || !canFeed)) {
                     isFeeding = false;
                 }
 
@@ -308,10 +318,16 @@ public class ShooterPIDFTuner extends LinearOpMode {
                     }
                 }
 
-                double triggerDiff = lt - rt;
-                double intakePower = isFeeding ? 1.0
-                        : gamepad1.right_bumper ? -1.0
-                        : (Math.abs(triggerDiff) < STICK_DEADBAND ? 0.0 : triggerDiff);
+                double intakePower;
+                if (isFeeding) {
+                    intakePower = 1.0;
+                } else if (gamepad1.right_bumper) {
+                    intakePower = -1.0;
+                } else {
+                    double triggerDiff = leftTrigger - rightTrigger;
+                    intakePower = (Math.abs(triggerDiff) < STICK_DEADBAND) ? 0.0 : triggerDiff;
+                }
+
                 if (Double.isNaN(lastIntakePower) || Math.abs(intakePower - lastIntakePower) > 0.001) {
                     intake.setPower(intakePower);
                     lastIntakePower = intakePower;
@@ -323,22 +339,26 @@ public class ShooterPIDFTuner extends LinearOpMode {
                     lastFlowerPos = flowerCmd;
                 }
 
-                double y = deadband(gamepad1.left_stick_y);
-                double x = deadband(gamepad1.left_stick_x);
-                double rx = deadband(gamepad1.right_stick_x);
+                // Optional robot-centric mecanum drive to position the robot at different test ranges
+                double y = applyDeadband(gamepad1.left_stick_y);
+                double x = applyDeadband(gamepad1.left_stick_x);
+                double rx = applyDeadband(gamepad1.right_stick_x);
+
                 double pFl = (y - x) - rx;
                 double pBl = (y + x) - rx;
                 double pFr = (y + x) + rx;
                 double pBr = (y - x) + rx;
-                double max = Math.max(1.0, Math.max(
-                        Math.max(Math.abs(pFl), Math.abs(pBl)),
-                        Math.max(Math.abs(pFr), Math.abs(pBr))));
-                setDriveMotor(fl, 0, pFl / max, lastDrive);
-                setDriveMotor(bl, 1, pBl / max, lastDrive);
-                setDriveMotor(fr, 2, pFr / max, lastDrive);
-                setDriveMotor(br, 3, pBr / max, lastDrive);
 
-                // --- 5. LIVE TUNING TELEMETRY (150ms interval) ---
+                double maxLeft = Math.max(Math.abs(pFl), Math.abs(pBl));
+                double maxRight = Math.max(Math.abs(pFr), Math.abs(pBr));
+                double largestPower = Math.max(1.0, Math.max(maxLeft, maxRight));
+
+                setDriveMotor(fl, 0, pFl / largestPower, lastDrive);
+                setDriveMotor(bl, 1, pBl / largestPower, lastDrive);
+                setDriveMotor(fr, 2, pFr / largestPower, lastDrive);
+                setDriveMotor(br, 3, pBr / largestPower, lastDrive);
+
+                // --- 5. LIVE TUNING TELEMETRY (every 150ms) ---
                 double elapsedMs = telemetryTimer.milliseconds();
                 if (elapsedMs >= 150) {
                     double avgLoopMs = elapsedMs / Math.max(1, loopCount);
@@ -360,8 +380,8 @@ public class ShooterPIDFTuner extends LinearOpMode {
                             spread, windowMinVel, windowMaxVel);
                     telemetry.addData("kP (D-Pad L/R)", "%.2f", kP);
                     telemetry.addData("kF (A / Y)", "%.2f", kF);
-                    if (lastShotDrop > 0) {
-                        if (lastRecoveryMs >= 0) {
+                    if (lastShotDrop > 0.0) {
+                        if (lastRecoveryMs >= 0.0) {
                             telemetry.addData("Last Shot Dip | Recovery", "-%.0f ticks/s | %.0f ms", lastShotDrop, lastRecoveryMs);
                         } else {
                             telemetry.addData("Last Shot Dip | Recovery", "-%.0f ticks/s | TIMEOUT (>3s)", lastShotDrop);
@@ -395,17 +415,19 @@ public class ShooterPIDFTuner extends LinearOpMode {
     }
 
     private static void setDriveMotor(DcMotor motor, int idx, double power, double[] lastDrive) {
-        if (Math.abs(power - lastDrive[idx]) > 0.005 || (power == 0.0 && lastDrive[idx] != 0.0)) {
+        if (Double.isNaN(lastDrive[idx])
+                || Math.abs(power - lastDrive[idx]) > 0.005
+                || (power == 0.0 && lastDrive[idx] != 0.0)) {
             motor.setPower(power);
             lastDrive[idx] = power;
         }
     }
 
-    private static double deadband(double val) {
-        return Math.abs(val) < STICK_DEADBAND ? 0.0 : val;
+    private static double applyDeadband(double value) {
+        return (Math.abs(value) < STICK_DEADBAND) ? 0.0 : value;
     }
 
-    private static double round2(double val) {
-        return Math.round(val * 100.0) / 100.0;
+    private static double roundToTwoDecimals(double value) {
+        return Math.round(value * 100.0) / 100.0;
     }
 }
