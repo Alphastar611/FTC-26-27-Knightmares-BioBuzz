@@ -1,221 +1,105 @@
 package org.firstinspires.ftc.teamcode.TeleOp;
 
-import com.pedropathing.math.Pose;
+import com.pedropathing.ivy.Scheduler;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.Gamepad;
-import com.qualcomm.robotcore.util.ElapsedTime;
-import org.firstinspires.ftc.teamcode.Auto.PoseStorage;
+import org.firstinspires.ftc.teamcode.TeleOp.commands.CommandBindings;
+import org.firstinspires.ftc.teamcode.TeleOp.hardware.TeleOpHardware;
+import org.firstinspires.ftc.teamcode.TeleOp.subsystems.DriveSubsystem;
+import org.firstinspires.ftc.teamcode.TeleOp.subsystems.IntakeSubsystem;
+import org.firstinspires.ftc.teamcode.TeleOp.subsystems.LocalizationSubsystem;
+import org.firstinspires.ftc.teamcode.TeleOp.subsystems.ShooterSubsystem;
+import org.firstinspires.ftc.teamcode.TeleOp.subsystems.TurretSubsystem;
+import org.firstinspires.ftc.teamcode.TeleOp.telemetry.TeleOpTelemetry;
 
-// Primary competition TeleOp with automatic Pinpoint pose handoff from Autonomous,
-// auto-aiming turret, distance-based shooter speed, and current-based pickup feedback.
-//
-// Driver 1 (Gamepad 1) Controls:
-//  - Left Stick          : Drive / Strafe
-//  - Right Stick X       : Rotate robot
-//  - Right Stick Button  : Toggle Robot-Centric / Field-Centric drive
-//  - Left Trigger        : Intake game elements
-//  - Right Trigger       : Shoot (feeds when shooter is ON and turret is in range)
-//  - Right Bumper        : Outtake (reverse intake)
-//  - Left Bumper         : Toggle Flower mechanism UP / DOWN
-//  - A                   : Toggle automatic Turret aiming ON / OFF (parks at center when OFF)
-//  - B                   : Toggle Shooter flywheel ON / OFF
-//  - Back (Select/Share) : Reset odometry pose & gyro to default start position (must be stationary)
-//
-// Operator / Driver 2 (Gamepad 2) Controls:
-//  - D-Pad Left / Right  : Trim turret heading (+5° / -5°)
-//  - D-Pad Up / Down     : Trim shooter velocity (+20 / -20 ticks/sec)
-//  - Y / A               : Trim Flower DOWN servo position (-0.01 / +0.01)
-//  - B (hold)            : Signal Driver 1 (Green gamepad LED + rumble)
+/**
+ * Command-Based TeleOp built on PedroPathing Ivy's {@link Scheduler} with REV Lynx manual bulk reads.
+ * <p>
+ * Driver 1 (Gamepad 1) Controls:
+ *  - Left Stick Y / X   : Forward & Strafe Mercan Drive
+ *  - Right Stick X      : Rotate Robot
+ *  - Left / Right Trig  : Intake / Reverse Intake
+ *  - B                  : Toggle Dual Shooter Flywheels ON / OFF
+ *  - D-Pad Up / Down    : Adjust Shooter Target Velocity (+50 / -50 ticks/sec)
+ *  - A                  : Toggle Continuous Turret Auto-Aim ON / OFF (snaps to nearest 0° when OFF)
+ *  - Back               : Reset Pinpoint Field Pose to (-11.0", 64.5") @ -90°
+ * <p>
+ * Operator / Driver 2 (Gamepad 2) Controls:
+ *  - D-Pad Left / Right : Manual Turret Heading Trim (+5° CCW / -5° CW)
+ */
 @TeleOp(name = "MainTeleOp")
 public class MainTeleOp extends LinearOpMode {
 
     @Override
-    @SuppressWarnings("ReassignedVariable")
     public void runOpMode() {
-        // 1. Initialize hardware & load saved Autonomous pose onto Pinpoint
-        RobotHardware hardware = new RobotHardware();
-        hardware.init(hardwareMap, true);
+        Scheduler.reset();
 
-        Localization localization = new Localization(hardware);
-        DriveTrain drivetrain = new DriveTrain(hardware);
-        Feeder feeder = new Feeder(hardware);
-        TurretShooter turretShooter = new TurretShooter(hardware);
+        // 1. Initialize Lynx-optimized hardware & independent subsystems
+        TeleOpHardware hardware = new TeleOpHardware(hardwareMap);
+        LocalizationSubsystem localization = new LocalizationSubsystem(hardware);
+        DriveSubsystem drive = new DriveSubsystem(hardware);
+        IntakeSubsystem intake = new IntakeSubsystem(hardware);
+        ShooterSubsystem shooter = new ShooterSubsystem(hardware);
+        TurretSubsystem turret = new TurretSubsystem(hardware);
+        TeleOpTelemetry teleOpTelemetry = new TeleOpTelemetry(telemetry);
 
-        ElapsedTime telemetryTimer = new ElapsedTime();
-        ElapsedTime signalTimer = new ElapsedTime();
-        boolean operatorSignaling = false;
-        int loopCount = 0;
+        // 2. Bind gamepad buttons to instant subsystem commands
+        CommandBindings bindings = new CommandBindings();
+        bindings.onPress(() -> gamepad1.back, localization.resetPoseCommand());
+        bindings.onPress(() -> gamepad1.b, shooter.toggleCommand());
+        bindings.onPress(() -> gamepad1.dpad_up, shooter.incrementVelocityCommand());
+        bindings.onPress(() -> gamepad1.dpad_down, shooter.decrementVelocityCommand());
+        bindings.onPress(() -> gamepad1.a, turret.toggleAutoAimCommand());
+        bindings.onPress(() -> gamepad2.dpad_left, turret.trimCounterClockwiseCommand());
+        bindings.onPress(() -> gamepad2.dpad_right, turret.trimClockwiseCommand());
 
-        telemetry.setMsTransmissionInterval(100);
-
-        // 2. Pre-Start (INIT) Loop: show live pose diagnostics without moving any motors/servos.
-        //    Allows Driver 1 to press Back during INIT to clear a bad Auto pose before START.
+        // 3. Pre-start INIT loop: keep Pinpoint fresh & display live readiness (no motor motion)
         //noinspection WhileCanBeDoWhile
         while (!isStarted() && !isStopRequested()) {
+            hardware.clearBulkCaches();
             if (gamepad1.backWasPressed()) {
-                if (localization.isStationary()) {
-                    localization.resetPose();
-                    gamepad1.rumble(150);
-                } else {
-                    gamepad1.rumble(300);
-                }
+                localization.resetFieldPose();
             }
-
             localization.update();
-
-            Pose cachedAutoPose = PoseStorage.currentPose;
-            boolean hasAutoPose = PoseStorage.hasAutoPose && cachedAutoPose != null;
-            telemetry.addData(
-                    "Handoff Status",
-                    hasAutoPose ? "Auto Pose Loaded! (Back = Reset)" : "No Auto Run (Using Defaults)"
-            );
-            if (hasAutoPose) {
-                telemetry.addData(
-                        "Cached Auto Pose",
-                        "(%.1f, %.1f) @ %.1f°",
-                        cachedAutoPose.x(),
-                        cachedAutoPose.y(),
-                        Math.toDegrees(cachedAutoPose.heading())
-                );
-            }
-            telemetry.addData(
-                    "Current Pinpoint Pose",
-                    "(%.1f, %.1f) @ %.1f°",
-                    localization.x,
-                    localization.y,
-                    localization.yaw
-            );
-            telemetry.addData("Pinpoint Status", localization.status);
-            telemetry.update();
+            teleOpTelemetry.updateInit(localization);
             sleep(50);
         }
 
         if (isStopRequested()) {
+            Scheduler.reset();
             return;
         }
 
-        // Set Driver 1's default PS5 LED color to steady Blue on match start
-        gamepad1.setLedColor(0.0, 0.0, 1.0, Gamepad.LED_DURATION_CONTINUOUS);
-        telemetryTimer.reset();
+        // 4. Schedule default continuous subsystem commands onto the Ivy Scheduler
+        bindings.resetState();
+        Scheduler.schedule(
+                drive.teleOpDriveCommand(
+                        () -> -gamepad1.left_stick_y,
+                        () -> gamepad1.left_stick_x,
+                        () -> gamepad1.right_stick_x
+                ),
+                intake.teleOpIntakeCommand(
+                        () -> gamepad1.left_trigger,
+                        () -> gamepad1.right_trigger
+                ),
+                shooter.runShooterCommand(),
+                turret.aimTurretCommand(localization)
+        );
+        teleOpTelemetry.startMatchTimer();
 
-        // 3. Main TeleOp Control Loop
+        // 5. High-frequency Lynx bulk-cached command loop with guaranteed fail-safe shutdown
         try {
             //noinspection WhileCanBeDoWhile
             while (opModeIsActive()) {
-                loopCount++;
-                hardware.beginLoop();
-
-                // --- Driver 1 Button Controls ---
-                if (gamepad1.backWasPressed()) {
-                    if (localization.isStationary()) {
-                        localization.resetPose();
-                    } else {
-                        gamepad1.rumble(150);
-                    }
-                }
-                if (gamepad1.aWasPressed()) {
-                    turretShooter.toggleTurret();
-                }
-                if (gamepad1.bWasPressed()) {
-                    turretShooter.toggleShooter();
-                }
-                if (gamepad1.leftBumperWasPressed()) {
-                    feeder.toggleFlower();
-                }
-                if (gamepad1.rightStickButtonWasPressed()) {
-                    drivetrain.setFieldCentric(!drivetrain.isFieldCentric());
-                    gamepad1.rumble(100);
-                }
-
-                // --- Operator (Gamepad 2) Live Trims ---
-                if (gamepad2.dpadRightWasPressed()) {
-                    turretShooter.adjustHeading(-5);
-                }
-                if (gamepad2.dpadLeftWasPressed()) {
-                    turretShooter.adjustHeading(5);
-                }
-                if (gamepad2.dpadDownWasPressed()) {
-                    turretShooter.adjustVelocity(-20);
-                }
-                if (gamepad2.dpadUpWasPressed()) {
-                    turretShooter.adjustVelocity(20);
-                }
-                if (gamepad2.yWasPressed()) {
-                    feeder.adjustFlowerDownPos(-0.01);
-                }
-                if (gamepad2.aWasPressed()) {
-                    feeder.adjustFlowerDownPos(0.01);
-                }
-
-                // --- Operator B-Button Driver Signal (Green LED + Rumble on Driver 1) ---
-                if (gamepad2.b) {
-                    if (!operatorSignaling || signalTimer.milliseconds() >= 450) {
-                        gamepad1.setLedColor(0.0, 1.0, 0.0, 2000);
-                        gamepad1.rumble(0.7, 0.7, 500);
-                        signalTimer.reset();
-                        operatorSignaling = true;
-                    }
-                } else if (operatorSignaling) {
-                    gamepad1.stopRumble();
-                    gamepad1.setLedColor(0.0, 0.0, 1.0, Gamepad.LED_DURATION_CONTINUOUS);
-                    operatorSignaling = false;
-                }
-
-                // --- Subsystem Updates ---
-                // Order matters: Localization -> DriveTrain & TurretShooter -> Feeder
-                // so Feeder always checks up-to-date turret range on this loop.
+                hardware.clearBulkCaches();
                 localization.update();
-
-                drivetrain.update(
-                        gamepad1.left_stick_y,
-                        gamepad1.left_stick_x,
-                        gamepad1.right_stick_x,
-                        localization
-                );
-
-                boolean hitTurretTravelLimit = turretShooter.update(localization);
-                if (hitTurretTravelLimit) {
-                    gamepad1.rumble(150);
-                }
-
-                feeder.update(
-                        gamepad1.right_trigger,
-                        gamepad1.left_trigger,
-                        gamepad1.right_bumper,
-                        turretShooter.isReadyToFeed(),
-                        gamepad1,
-                        !operatorSignaling
-                );
-
-                // --- Throttled Driver Station Telemetry (every 250ms) ---
-                double elapsedMs = telemetryTimer.milliseconds();
-                if (elapsedMs >= 250) {
-                    double avgLoopMs = elapsedMs / Math.max(1, loopCount);
-                    loopCount = 0;
-                    telemetryTimer.reset();
-
-                    telemetry.addData("Loop Time", "%.1f ms (%.0f Hz)", avgLoopMs, 1000.0 / Math.max(0.1, avgLoopMs));
-                    telemetry.addData("Drive Mode", drivetrain.isFieldCentric() ? "FIELD-CENTRIC" : "ROBOT-CENTRIC");
-                    telemetry.addData("Pose (X, Y, Yaw)", "%.1f, %.1f, %.1f°", localization.x, localization.y, localization.yaw);
-                    telemetry.addData("Goal (X, Y) | Dist", "%.1f, %.1f | %.1f in",
-                            turretShooter.goalX, turretShooter.goalY, turretShooter.distance);
-                    telemetry.addData("Shooter Vel (Act / Cmd)", "%.0f / %.0f",
-                            turretShooter.getActualVelocity(), turretShooter.getCommandedVelocity());
-                    telemetry.addData("Turret In Range", turretShooter.turretInRange);
-                    telemetry.addData("Trims (Vel / Head)", "%d / %d",
-                            turretShooter.velocityOffset, turretShooter.headingOffset);
-                    telemetry.addData("Flower Down Pos", "%.3f (%s)",
-                            feeder.getFlowerDownPos(), feeder.flowerOn ? "DOWN" : "UP");
-                    telemetry.addData("Pinpoint", localization.pinpointOK ? "OK" : localization.status);
-                    telemetry.update();
-                }
+                bindings.poll();
+                Scheduler.execute();
+                teleOpTelemetry.update(localization, turret, shooter);
             }
         } finally {
-            // 4. Safe Shutdown: clear stale Auto pose and halt every motor on stop/abort
-            PoseStorage.reset();
+            Scheduler.reset();
             hardware.stopAll();
-            gamepad1.stopRumble();
         }
     }
 }
